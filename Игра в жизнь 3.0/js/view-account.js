@@ -106,8 +106,12 @@ FORMS.loginCode = async (d, form) => {
 };
 ACTIONS.logout = async () => {
   if (!await confirmDialog({ title: 'Выйти из аккаунта?', text: 'Прогресс останется в облаке. На этом устройстве он тоже сохранится, пока не войдёшь в другой аккаунт.', ok: 'Выйти' })) return false;
-  await cloudSignOut();
-  toast({ icon: 'check', title: 'Ты вышел из аккаунта' });
+  try {
+    await cloudSignOut();
+    toast({ icon: 'check', title: 'Ты вышел из аккаунта' });
+  } catch (e) {
+    toast({ icon: 'alert', title: 'Не удалось выйти', text: 'Проверь интернет и попробуй ещё раз' });
+  }
 };
 
 /* ---------- подписка ---------- */
@@ -128,8 +132,17 @@ function plansHtml() {
   return `<div class="grid g2 keep mb">${plan('year', 'Год', PRICES.year, `≈${fmtNum(Math.round(PRICES.year / 12))} ₽ в месяц`, '−' + save + '%')}${plan('month', 'Месяц', PRICES.month, '30 дней доступа', '')}</div>`;
 }
 const priceTag = () => `<span data-price>${fmtNum(PRICES[payPlan])} ₽</span>`;
+const ACCESS_CHECK_TEXT = 'Проверяем доступ. Если нет связи, проверка продолжится, когда интернет вернётся.';
+function paywallAvailable(st = premiumState()) {
+  if (st.kind === 'checking') {
+    toast({ icon: 'clock', title: 'Проверяем доступ', text: 'Проверь интернет и попробуй ещё раз' });
+    return false;
+  }
+  return st.until !== 'infinity';
+}
 function openPaywall(reason = '') {
   const st = premiumState();
+  if (!paywallAvailable(st)) return;
   const cta = !Cloud.user ? `<button class="btn primary block" data-act="payLogin">${icon('user', 16)} Войти и получить 7 дней бесплатно</button>`
     : `<button class="btn primary block" data-act="payStart">${icon('sparkle', 16)} Оформить за ${priceTag()}</button>`;
   openModal(`<div style="text-align:center;margin-bottom:18px">
@@ -153,6 +166,7 @@ ACTIONS.payPlan = el => {
 };
 /* ---------- предложение для новичков: пробный период и что будет после ---------- */
 function showWelcomeOffer() {
+  if (!paywallAvailable()) { closeModal(true); return; }
   S.offerSeen = true; saveState();
   const step = (ic, t, s, on) => `<div class="tl-step ${on ? 'on' : ''}"><span class="tl-dot">${icon(ic, 14)}</span><div><b>${t}</b><small>${s}</small></div></div>`;
   openModal(`<div style="text-align:center;margin-bottom:18px">
@@ -207,6 +221,7 @@ function trialNudge() {
 }
 ACTIONS.payLogin = () => { openLogin('Войди — и 7 дней всё будет открыто бесплатно.'); return false; };
 ACTIONS.payStart = async el => {
+  if (!paywallAvailable()) return false;
   if (!Cloud.user) { openLogin('Войди, чтобы оформить подписку.'); return false; }
   el.disabled = true; el.textContent = 'Открываем оплату…';
   try {
@@ -250,12 +265,15 @@ async function watchPayment() {
 
 /* экран-заглушка для закрытого раздела */
 function lockedView(title, text, ic = 'crown') {
+  const st = premiumState();
   return `<div class="page-h"><div><div class="eyebrow">${icon('crown', 14)} Игра в жизнь+</div><h1>${esc(title)}</h1><p>${text}</p></div></div>
     <div class="card glow" style="text-align:center;padding:48px 22px">
       <div class="brand-mark" style="width:72px;height:72px;border-radius:22px;margin:0 auto 18px">${icon(ic, 32)}</div>
-      <h2 style="margin:0 0 8px;font-family:var(--font-d);font-weight:500;font-size:22px">Доступно по подписке</h2>
-      <p class="muted" style="max-width:380px;margin:0 auto 22px">${premiumState().kind === 'guest' ? 'Войди в аккаунт — первые 7 дней всё открыто бесплатно.' : 'Оформи подписку, чтобы открыть этот раздел. Весь прогресс сохранён.'}</p>
-      <button class="btn primary" data-act="paywall">${icon('sparkle', 16)} Открыть</button>
+      ${st.kind === 'checking'
+        ? `<p class="muted">${ACCESS_CHECK_TEXT}</p>`
+        : `<h2 style="margin:0 0 8px;font-family:var(--font-d);font-weight:500;font-size:22px">Доступно по подписке</h2>
+          <p class="muted" style="max-width:380px;margin:0 auto 22px">${st.kind === 'guest' ? 'Войди в аккаунт — первые 7 дней всё открыто бесплатно.' : 'Оформи подписку, чтобы открыть этот раздел. Весь прогресс сохранён.'}</p>
+          <button class="btn primary" data-act="paywall">${icon('sparkle', 16)} Открыть</button>`}
     </div>`;
 }
 
@@ -263,13 +281,15 @@ function lockedView(title, text, ic = 'crown') {
 function accountCard() {
   const st = premiumState();
   const statusTxt = { ok: 'синхронизировано', syncing: 'синхронизация…', error: 'нет связи — сохраним позже', off: '', unavailable: 'облако недоступно' }[Cloud.status] || '';
-  const subTxt = st.kind === 'open' ? '' : st.kind === 'premium' ? `Подписка активна до ${new Date(st.until).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', year: 'numeric' })}`
+  const subTxt = st.kind === 'checking' ? ACCESS_CHECK_TEXT : st.until === 'infinity' ? 'Бессрочный доступ'
+    : st.kind === 'open' ? '' : st.kind === 'premium' ? `Подписка активна до ${new Date(st.until).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', year: 'numeric' })}`
     : st.kind === 'trial' ? `Пробный период до ${new Date(st.until).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long' })}` : 'Бесплатная версия';
   return `<div class="card"><div class="card-h"><h3>${icon('user', 18)} Аккаунт</h3>${Cloud.user ? `<span class="delta ${Cloud.status === 'error' ? 'warn' : 'up'}">${statusTxt}</span>` : ''}</div>
     ${Cloud.user ? `<div class="li" style="padding-top:0"><div class="avatar" style="width:40px;height:40px">${esc((Cloud.user.email || '?')[0].toUpperCase())}</div>
         <div class="grow"><b>${esc(Cloud.user.email || '')}</b><small>${Cloud.lastSync ? 'последняя синхронизация: ' + new Date(Cloud.lastSync).toLocaleString('ru-RU', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : 'прогресс в облаке'}</small></div></div>
-        ${subTxt ? `<div class="callout ${st.active ? 'acc' : ''} mt">${icon('crown', 16)}<div><b>${subTxt}</b>${!st.active || st.kind === 'trial' ? ' · <a href="#" data-act="paywall" style="text-decoration:underline">Оформить подписку</a>' : ''}</div></div>` : ''}
+        ${subTxt ? `<div class="callout ${st.active ? 'acc' : ''} mt">${icon('crown', 16)}<div><b>${subTxt}</b>${st.kind === 'expired' || st.kind === 'trial' ? ' · <a href="#" data-act="paywall" style="text-decoration:underline">Оформить подписку</a>' : ''}</div></div>` : ''}
         <div class="row wrap mt"><button class="btn sm" data-act="syncNow">${icon('refresh', 14)} Синхронизировать</button><button class="btn sm ghost" data-act="logout">Выйти</button></div>`
+      : Cloud.status === 'restoring' ? '<p class="muted">Восстанавливаем вход в аккаунт…</p>'
       : `<p class="muted" style="margin-top:0">Войди по почте — прогресс будет храниться в облаке, не пропадёт при смене телефона и синхронизируется с компьютером.</p>
         <button class="btn primary" data-act="login">${icon('user', 15)} Войти или создать аккаунт</button>
         <div class="sub mt">Фото «до/после» остаются только на устройстве и в облако не отправляются.</div>`}
