@@ -9,9 +9,10 @@ const CLOUD_KEY = 'sb_publishable_s20--dldNQVRtjh_HHX-IA_KHw8WvyM';   // пуб�
 const BILLING = { paywall: true, payments: true };
 const PRICES = { month: 199, year: 1490 };
 const FREE_SECTIONS = 4;
+const AUTH_STORAGE_KEY = 'lifegame.auth';
 
 const Cloud = {
-  sb: null, user: null, profile: null, status: 'off',
+  sb: null, user: null, profile: undefined, profileRequest: null, status: 'off',
   lastSync: localStorage.getItem('lifegame.lastSync') || '',
   dirty: localStorage.getItem('lifegame.dirty') === '1',
   pushTimer: null, lastPull: 0, busy: false,
@@ -26,22 +27,51 @@ const safeRender = () => { if (typeof render === 'function' && document.getEleme
 
 function cloudInit() {
   if (!window.supabase || !window.supabase.createClient) { Cloud.status = 'unavailable'; return; }
+  Cloud.status = 'restoring';
   Cloud.sb = window.supabase.createClient(CLOUD_URL, CLOUD_KEY, {
-    auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, storageKey: 'lifegame.auth' },
+    auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, storageKey: AUTH_STORAGE_KEY },
   });
-  Cloud.sb.auth.onAuthStateChange((event, session) => {
+  function updateAuth(event, session) {
     const u = session ? session.user : null;
     const changed = (u && u.id) !== (Cloud.user && Cloud.user.id);
+    // Supabase возвращает INITIAL_SESSION без пользователя и при временном сбое обновления токена.
+    // Пока SDK хранит сессию, ждём его подтверждения, прежде чем показывать гостевой экран.
+    if (event === 'INITIAL_SESSION' && !u && localStorage.getItem(AUTH_STORAGE_KEY)) return;
     Cloud.user = u;
+    if (changed) {
+      Cloud.profile = undefined;
+      Cloud.profileRequest = null;
+    }
     if (u) forgetLoginStep();
-    if (!u) { Cloud.profile = null; Cloud.status = 'off'; }
-    // без аккаунта: вернуть окно ввода кода (если ушёл за ним в почту) или показать предложение пробного периода
-    if (event === 'INITIAL_SESSION' && !u && typeof guestStart === 'function') setTimeout(guestStart, 600);
-    if (changed && u) setTimeout(onSignedIn, 0);   // вызовы Supabase нельзя делать прямо внутри обработчика
-    else if (changed) safeRender();
+    // Вызовы Supabase откладываем до завершения обработчика авторизации.
+    if (changed && u) {
+      Cloud.status = 'syncing';
+      setTimeout(() => { if (Cloud.user?.id === u.id) onSignedIn(); }, 0);
+    } else if (u && event === 'TOKEN_REFRESHED' && Cloud.profile === undefined) {
+      setTimeout(loadProfile, 0);
+    } else if (!u) {
+      Cloud.status = 'off';
+      safeRender();
+      if (event === 'INITIAL_SESSION' && typeof guestStart === 'function') {
+        setTimeout(() => { if (!Cloud.user && Cloud.status === 'off') guestStart(); }, 600);
+      }
+    }
+  }
+  Cloud.sb.auth.onAuthStateChange(updateAuth);
+  window.addEventListener('online', async () => {
+    if (Cloud.status === 'restoring') {
+      const { data, error } = await Cloud.sb.auth.getSession();
+      if (!error && Cloud.status === 'restoring') updateAuth('INITIAL_SESSION', data.session);
+    }
+    loadProfile();
+    if (Cloud.dirty) cloudPush();
   });
-  window.addEventListener('online', () => { if (Cloud.dirty) cloudPush(); });
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) cloudRefresh(); });
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) {
+      loadProfile();
+      cloudRefresh();
+    }
+  });
 }
 
 /* ---------- вход по коду из письма ---------- */
@@ -69,16 +99,27 @@ async function cloudSignInPassword(email, password) {
 }
 async function cloudSignOut() {
   if (Cloud.dirty) await cloudPush();
-  await Cloud.sb.auth.signOut();
+  const { error } = await Cloud.sb.auth.signOut();
+  if (error) throw error;
 }
 
 /* ---------- синхронизация ---------- */
 const hasProgress = s => (s.xp || 0) > 60 || (s.events || []).length > 3;
 const summary = s => ({ xp: s.xp || 0, level: levelInfo(s.xp || 0).level, name: (s.profile || {}).name || '' });
 
-async function loadProfile() {
-  const { data, error } = await Cloud.sb.from('profiles').select('trial_until, premium_until').eq('id', Cloud.user.id).maybeSingle();
-  if (!error) Cloud.profile = data;
+function loadProfile() {
+  if (!Cloud.user) return;
+  if (Cloud.profileRequest) return Cloud.profileRequest;
+  const request = Cloud.sb.from('profiles').select('trial_until, premium_until').eq('id', Cloud.user.id).maybeSingle()
+    .then(({ data, error }) => {
+      if (Cloud.profileRequest !== request || error) return;
+      const previous = Cloud.profile;
+      Cloud.profile = data;
+      if (previous === undefined || previous?.premium_until !== data?.premium_until || previous?.trial_until !== data?.trial_until) safeRender();
+    })
+    .finally(() => { if (Cloud.profileRequest === request) Cloud.profileRequest = null; });
+  Cloud.profileRequest = request;
+  return request;
 }
 async function cloudPull() {
   const { data, error } = await Cloud.sb.from('saves').select('data, updated_at').eq('user_id', Cloud.user.id).maybeSingle();
@@ -117,7 +158,6 @@ async function cloudRefresh() {
   if (!Cloud.user || (typeof DEMO !== 'undefined' && DEMO) || Cloud.dirty || Date.now() - Cloud.lastPull < 30000) return;
   Cloud.lastPull = Date.now();
   try {
-    loadProfile();
     const remote = await cloudPull();
     if (remote && new Date(remote.updated_at) > new Date(Cloud.lastSync || 0)) {
       applyRemote(remote);
@@ -127,10 +167,13 @@ async function cloudRefresh() {
   } catch (e) { console.warn('cloud refresh failed', e); }
 }
 async function onSignedIn() {
-  Cloud.status = 'syncing'; safeRender();
+  const userId = Cloud.user.id;
+  safeRender();
   try {
     await loadProfile();
+    if (Cloud.user?.id !== userId) return;
     const remote = await cloudPull();
+    if (Cloud.user?.id !== userId) return;
     const linked = localStorage.getItem('lifegame.cloudUser');
     if (!remote) await cloudPush(true);
     else if (linked === Cloud.user.id) {
@@ -173,7 +216,8 @@ function chooseVersion(remote) {
 function premiumState() {
   if (!BILLING.paywall || (typeof DEMO !== 'undefined' && DEMO)) return { active: true, kind: 'open' };
   const p = Cloud.profile, now = Date.now();
-  if (p && p.premium_until && new Date(p.premium_until) > now) return { active: true, kind: 'premium', until: p.premium_until };
+  if (Cloud.status === 'restoring' || (Cloud.user && p === undefined)) return { active: false, kind: 'checking' };
+  if (p && (p.premium_until === 'infinity' || (p.premium_until && new Date(p.premium_until) > now))) return { active: true, kind: 'premium', until: p.premium_until };
   if (p && p.trial_until && new Date(p.trial_until) > now) return { active: true, kind: 'trial', until: p.trial_until };
   return { active: false, kind: Cloud.user ? 'expired' : 'guest' };
 }
