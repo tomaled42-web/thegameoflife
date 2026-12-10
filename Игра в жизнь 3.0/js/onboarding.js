@@ -135,6 +135,7 @@ function showWelcome() {
       <div class="eyebrow">Добро пожаловать</div>
       <h2>Твоя жизнь — это игра.<br>Пора её прокачать</h2>
       <p class="muted">Каждое полезное дело даёт опыт. Растут уровни и характеристики, серии дней зажигают импульс, а большие цели становятся боссами.</p>
+      ${themePicker('welcome')}
       <div class="welcome-points">
         <div>${icon('check', 16)}<span>Отмечай простые задания</span></div>
         <div>${icon('zap', 16)}<span>Получай опыт и уровни</span></div>

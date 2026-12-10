@@ -4,6 +4,7 @@
 const ACTIONS = {};   // data-act="имя" → обработчик
 const FORMS = {};     // <form data-form="имя"> → обработчик
 const INPUTS = {};    // data-input="имя" → обработчик ввода
+INPUTS.chooseTheme = chooseTheme;
 
 /* ---------- звук: мягкий колокольчик ---------- */
 let audioCtx = null;
