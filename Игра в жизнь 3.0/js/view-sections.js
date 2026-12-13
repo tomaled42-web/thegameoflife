@@ -78,9 +78,10 @@ function questsBlock(s) {
 }
 
 /* ---------- задания: создание и правка ---------- */
+const QUEST_REWARDS = [10, 25, 50];
 function questForm(qq, sectionId, kind) {
   const isNew = !qq;
-  qq ||= { title: '', kind: kind || 'daily', xp: 20, target: 1, sectionId };
+  qq ||= { title: '', kind: kind || 'daily', xp: 25, target: 1, sectionId };
   return `${modalHead(isNew ? 'Новое задание' : 'Задание', 'Отмечается одним нажатием и даёт опыт')}
   <form data-form="saveQuest" class="form-grid">
     <input type="hidden" name="id" value="${qq.id || ''}"><input type="hidden" name="sectionId" value="${qq.sectionId}">
@@ -89,7 +90,9 @@ function questForm(qq, sectionId, kind) {
       <option value="daily" ${qq.kind === 'daily' ? 'selected' : ''}>Ежедневное</option>
       <option value="weekly" ${qq.kind === 'weekly' ? 'selected' : ''}>Недельное</option>
       <option value="goal" ${qq.kind === 'goal' ? 'selected' : ''}>Большая цель</option></select></label>
-    <label class="field"><span>Опыт за выполнение</span><input class="input" type="number" name="xp" min="1" max="2000" value="${qq.xp}"></label>
+    <label class="field"><span>Личный опыт за задание</span><select class="input" name="xp">
+      ${QUEST_REWARDS.includes(qq.xp) ? '' : `<option value="keep" selected>Сохранить прежние ${fmtNum(qq.xp)} XP</option>`}
+      ${QUEST_REWARDS.map(xp => `<option value="${xp}" ${xp === qq.xp ? 'selected' : ''}>${xp} XP</option>`).join('')}</select></label>
     <label class="field"><span>Раз в неделю (для недельных)</span><input class="input" type="number" name="target" min="1" max="21" value="${qq.target || 1}"></label>
     <label class="field"><span>Раздел</span><select class="input" name="sectionId">${activeSections().map(s => `<option value="${s.id}" ${s.id === qq.sectionId ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select></label>
     ${qq.auto ? `<div class="full callout">${icon('link', 16)}<div>Отмечается автоматически, когда ты делаешь запись в разделе. Можно отметить и вручную.</div></div>` : ''}
@@ -102,8 +105,13 @@ function questForm(qq, sectionId, kind) {
 ACTIONS.newQuest = el => { openModal(questForm(null, el.dataset.s, el.dataset.k)); return false; };
 ACTIONS.editQuest = el => { openModal(questForm(S.quests.find(x => x.id === el.dataset.id))); return false; };
 FORMS.saveQuest = d => {
-  const data = { title: d.title.trim(), kind: d.kind, xp: clamp(+d.xp || 10, 1, 2000), target: d.kind === 'weekly' ? clamp(+d.target || 1, 1, 21) : 1, sectionId: d.sectionId };
-  if (d.id) Object.assign(S.quests.find(x => x.id === d.id), data);
+  const existing = d.id && S.quests.find(x => x.id === d.id);
+  const keepReward = existing && d.xp === 'keep';
+  if (!keepReward && !QUEST_REWARDS.includes(Number(d.xp))) {
+    toast({ icon: 'alert', title: 'Выбери награду 10, 25 или 50 XP' }); return false;
+  }
+  const data = { title: d.title.trim(), kind: d.kind, xp: keepReward ? existing.xp : Number(d.xp), target: d.kind === 'weekly' ? clamp(+d.target || 1, 1, 21) : 1, sectionId: d.sectionId };
+  if (existing) Object.assign(existing, data);
   else S.quests.push({ id: uid(), createdAt: today(), ...data });
   saveState(); closeModal(true);
   toast({ icon: 'check', title: d.id ? 'Задание обновлено' : 'Задание добавлено', text: data.title });
@@ -158,7 +166,7 @@ FORMS.saveSection = d => {
     const type = d.type || 'custom';
     const id = type !== 'custom' && !S.sections.some(s => s.id === type) ? type : uid();
     S.sections.push({ id, type, order: S.sections.length, hidden: false, ...data });
-    if (type === 'custom') S.quests.push({ id: uid(), sectionId: id, title: 'Первый шаг в разделе', kind: 'daily', xp: 15, target: 1, createdAt: today() });
+    if (type === 'custom') S.quests.push({ id: uid(), sectionId: id, title: 'Первый шаг в разделе', kind: 'daily', xp: 10, target: 1, createdAt: today() });
     closeModal(true); saveState();
     toast({ icon: data.icon, title: 'Раздел создан', text: data.name });
     go('s/' + id); return false;

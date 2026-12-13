@@ -209,6 +209,7 @@ ACTIONS.offerFree = () => {
 /* запуск без аккаунта: вернуть ввод кода, если человек ушёл за ним в почту, или один раз показать предложение */
 function guestStart() {
   if (pendingLoginStep()) { resumeLogin(); return; }
+  if (route.name === 'friends' && route.arg) return;
   if (BILLING.paywall && S.profile.name && !S.offerSeen && !$('#modal')) showWelcomeOffer();
 }
 /* за 2 дня до конца пробного периода — короткое напоминание, раз в день */
