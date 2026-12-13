@@ -31,6 +31,14 @@
   <nav class="bottom-nav" id="bottomNav"></nav>
   <div class="toasts" id="toasts"></div>
   <div id="layer"></div>
+  <dialog id="startup-quote" aria-label="Цитата при открытии игры" aria-describedby="quote-text quote-credit">
+    <figure>
+      <span class="quote-mark" aria-hidden="true">“</span>
+      <blockquote id="quote-text"></blockquote>
+      <figcaption id="quote-credit"><strong></strong><cite></cite></figcaption>
+    </figure>
+    <form method="dialog"><button class="btn" autofocus>Пропустить</button></form>
+  </dialog>
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
   <script src="js/util.js"></script>
@@ -46,6 +54,7 @@
   <script src="js/view-arena.js"></script>
   <script src="js/view-stats.js"></script>
   <script src="js/view-account.js"></script>
+  <script src="js/view-friends.js"></script>
   <script src="js/onboarding.js"></script>
   <script src="js/app.js"></script>
 </body>

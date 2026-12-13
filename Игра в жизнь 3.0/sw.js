@@ -1,10 +1,10 @@
 /* Сервис-воркер: офлайн-режим и фоновые напоминания */
-const VERSION = 'lifegame-v27';
+const VERSION = 'lifegame-v29-friends';
 const SHELL = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css',
   'js/theme.js', 'js/util.js', 'js/store.js', 'js/engine.js', 'js/charts.js', 'js/ui.js',
   'js/cloud.js', 'js/view-home.js', 'js/view-sections.js', 'js/view-trackers.js', 'js/debts.js', 'js/view-arena.js', 'js/view-stats.js', 'js/view-account.js', 'js/onboarding.js', 'js/app.js',
-  'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png',
+  'js/view-friends.js', 'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png',
 ];
 
 self.addEventListener('install', e => {
