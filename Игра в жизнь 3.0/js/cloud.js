@@ -25,8 +25,9 @@ function cloudMeta() {
 }
 const safeRender = () => { if (typeof render === 'function' && document.getElementById('view')) { render(); flushFx(); } };
 
-function cloudInit() {
+function cloudInit(onStartupAccount) {
   if (!window.supabase || !window.supabase.createClient) { Cloud.status = 'unavailable'; return; }
+  let restoringStoredSession = !!localStorage.getItem(AUTH_STORAGE_KEY);
   Cloud.status = 'restoring';
   Cloud.sb = window.supabase.createClient(CLOUD_URL, CLOUD_KEY, {
     auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, storageKey: AUTH_STORAGE_KEY },
@@ -38,7 +39,12 @@ function cloudInit() {
     // Пока SDK хранит сессию, ждём его подтверждения, прежде чем показывать гостевой экран.
     if (event === 'INITIAL_SESSION' && !u && localStorage.getItem(AUTH_STORAGE_KEY)) return;
     Cloud.user = u;
+    if (changed || (restoringStoredSession && (event === 'INITIAL_SESSION' || event === 'SIGNED_OUT'))) {
+      onStartupAccount?.(restoringStoredSession && u ? u.id : null);
+      restoringStoredSession = false;
+    }
     if (changed) {
+      if (typeof resetFriends === 'function') resetFriends();
       Cloud.profile = undefined;
       Cloud.profileRequest = null;
     }

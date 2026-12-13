@@ -13,6 +13,7 @@ const ROUTES = {
   'arena-new': () => renderBossForm(),
   boss: id => renderBoss(id),
   stats: () => renderStats(),
+  friends: () => renderFriends(),
   profile: () => renderProfile(),
   settings: () => renderSettings(),
 };
@@ -20,7 +21,7 @@ const ROUTES = {
 function parseHash() {
   const h = location.hash.replace(/^#\/?/, '');
   const [name, arg] = h.split('/');
-  route = ROUTES[name] ? { name, arg: arg ? decodeURIComponent(arg) : null } : { name: 'home', arg: null };
+  route = ROUTES[name] ? { name, arg: arg && name !== 'friends' ? decodeURIComponent(arg) : arg || null } : { name: 'home', arg: null };
 }
 function go(path) { if (location.hash !== '#/' + path) location.hash = '#/' + path; else render(); }
 
@@ -49,8 +50,8 @@ const rerender = () => render();
 
 /* ---------- верхняя панель ---------- */
 function topbar() {
-  const names = { home: 'Главная', sections: 'Разделы', s: 'Разделы', arena: 'Арена', 'arena-new': 'Арена', boss: 'Арена', stats: 'Статистика', profile: 'Профиль', settings: 'Настройки' };
-  const groups = { home: 'Обзор', stats: 'Обзор', profile: 'Персонаж', settings: 'Система', arena: 'Игра', 'arena-new': 'Игра', boss: 'Игра', sections: 'Жизнь', s: 'Жизнь' };
+  const names = { home: 'Главная', sections: 'Разделы', s: 'Разделы', arena: 'Арена', 'arena-new': 'Арена', boss: 'Арена', stats: 'Статистика', friends: 'Друзья', profile: 'Профиль', settings: 'Настройки' };
+  const groups = { home: 'Обзор', stats: 'Обзор', friends: 'Игра', profile: 'Персонаж', settings: 'Система', arena: 'Игра', 'arena-new': 'Игра', boss: 'Игра', sections: 'Жизнь', s: 'Жизнь' };
   const li = levelInfo(), nm = S.profile.name || 'Герой';
   return `<div class="topbar">
     <div class="crumbs">${icon('home', 18)}<span>${groups[route.name]}</span><span>/</span><b>${names[route.name]}</b></div>
@@ -78,6 +79,7 @@ function renderSidebar() {
     ${item('stats', 'chart', 'Статистика')}
     ${item('profile', 'user', 'Персонаж', `<span class="count">${li.level}</span>`)}
     <div class="nav-group">Игра</div>
+    ${item('friends', 'friends', 'Друзья')}
     ${item('arena', 'swords', 'Арена', activeBosses ? `<span class="count">${activeBosses}</span>` : '', ['arena', 'arena-new', 'boss'].includes(r))}
     <div class="nav-group" style="display:flex;justify-content:space-between;align-items:center">Разделы<button class="icon-btn sm plain" data-act="nav" data-to="sections" aria-label="Управлять разделами" style="width:24px;height:24px">${icon('plus', 14)}</button></div>
     ${visibleSections().map(s => `<button class="nav-item ${r === 's' && route.arg === s.id ? 'active' : ''}" data-act="nav" data-to="s/${s.id}"><span class="sec-ic" style="--sc:${s.color}">${icon(s.icon, 19)}</span><span>${esc(s.name)}</span>${!sectionUnlocked(s.id) ? `<span class="count" style="margin-left:auto">${icon('crown', 12)}</span>` : sectionDoneToday(s) ? `<span class="dot" style="background:${s.color}"></span>` : ''}</button>`).join('')}
@@ -105,6 +107,7 @@ function renderBottomNav() {
     b('sections', 'leaf', 'Разделы', r === 'sections' || r === 's') +
     b('arena', 'swords', 'Арена', ['arena', 'arena-new', 'boss'].includes(r)) +
     b('stats', 'chart', 'Статистика', r === 'stats') +
+    b('friends', 'friends', 'Друзья', r === 'friends') +
     b('profile', 'user', 'Персонаж', r === 'profile' || r === 'settings');
 }
 
@@ -164,10 +167,13 @@ ACTIONS.quest = el => {
 
 /* ---------- смена дня, напоминания ---------- */
 function checkDay() {
+  if (!document.hidden && route.name === 'friends' && !$('#modal')) refreshFriends();
   if (S.lastOpen !== today()) { rollover(); render(); flushFx(); showComeback(); }
   checkReminder();
 }
-document.addEventListener('visibilitychange', () => { if (!document.hidden) checkDay(); });
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) { checkDay(); showStartupQuote(); }
+});
 setInterval(checkDay, 60 * 1000);
 
 function reminderText() {
@@ -199,6 +205,65 @@ function showNotification(title, body) {
 }
 
 /* ---------- первый запуск и возвращение ---------- */
+// Англоязычные цитаты переведены для игры.
+const STARTUP_QUOTES = [
+  // James Clear, Atomic Habits, гл. 2.
+  { text: 'Каждый твой поступок — голос за то, каким человеком ты хочешь стать.', author: 'Джеймс Клир', book: 'Атомные привычки' },
+  // Речь Джона Голта, часть III, гл. 7.
+  { text: 'Мир, о котором вы мечтали, можно обрести. Он существует. Он реален. Он возможен. Он ваш.', author: 'Айн Рэнд', book: 'Атлант расправил плечи' },
+  // https://zelands.ru/prostranstvo-variantov-chitat-onlajn-besplatno/
+  { text: 'Вам никто не запрещает выбрать себе судьбу по душе.', author: 'Вадим Зеланд', book: 'Трансерфинг реальности. Пространство вариантов' },
+  // Rich Dad Poor Dad, урок 5, «The Rich Invent Money».
+  { text: 'Самый мощный актив, которым обладает каждый из нас, — наш ум.', author: 'Роберт Кийосаки', book: 'Богатый папа, бедный папа' },
+  // Think and Grow Rich, гл. «Persistence».
+  { text: 'Любое достижение начинается с желания. Всегда помни об этом.', author: 'Наполеон Хилл', book: 'Думай и богатей' },
+];
+let startupReady = false;
+let startupQuoteAccount = null;
+const startupDialog = $('#startup-quote');
+const startupLayer = $('#layer');
+const startupLayerChanges = new MutationObserver(() => {
+  if (startupLayer.childElementCount && startupDialog.open) startupDialog.close();
+  else showStartupQuote();
+});
+
+function onStartupAccount(restoredId) {
+  if (!startupDialog?.showModal) return;
+  startupQuoteAccount = restoredId;
+  if (restoredId) {
+    startupLayerChanges.observe(startupLayer, { childList: true });
+    showStartupQuote();
+  } else {
+    startupLayerChanges.disconnect();
+    if (startupDialog.open) startupDialog.close();
+  }
+}
+
+function showStartupQuote() {
+  if (!startupReady || !startupQuoteAccount || document.hidden) return;
+  // Сначала даём закончить выбор сохранения или другой стартовый диалог.
+  if (Cloud.user?.id !== startupQuoteAccount || DEMO || startupLayer.childElementCount) return;
+  startupQuoteAccount = null;
+
+  const storageKey = 'lifegame.lastStartupQuote';
+  let index = 0;
+  try {
+    const last = Number(localStorage.getItem(storageKey) ?? -1);
+    if (Number.isInteger(last) && last >= 0 && last < STARTUP_QUOTES.length) index = (last + 1) % STARTUP_QUOTES.length;
+    localStorage.setItem(storageKey, String(index));
+  } catch (e) { }
+  const quote = STARTUP_QUOTES[index];
+  $('#quote-text').textContent = quote.text;
+  $('#quote-credit strong').textContent = quote.author;
+  $('#quote-credit cite').textContent = '«' + quote.book + '»';
+  startupDialog.showModal();
+  const timer = setTimeout(() => startupDialog.close(), 12000);
+  startupDialog.addEventListener('close', () => {
+    clearTimeout(timer);
+    startupLayerChanges.disconnect();
+  }, { once: true });
+}
+
 function showOnboarding() {
   openModal(`${modalHead('Добро пожаловать', 'Это твоя личная ролевая игра. Каждое полезное действие в реальной жизни даёт опыт.')}
     <form data-form="onboard" class="stack">
@@ -238,14 +303,21 @@ function showComeback() {
 }
 
 /* ---------- запуск ---------- */
-window.addEventListener('hashchange', () => { parseHash(); render(); flushFx(); });
+window.addEventListener('hashchange', () => {
+  if (route.name === 'friends') resetFriends();
+  parseHash(); render(); flushFx();
+});
 parseHash();
 rollover();
-cloudInit();
+cloudInit(onStartupAccount);
 render();
 setTimeout(() => {
   flushFx();
-  if (!S.profile.name) showWelcome(); else showComeback();
+  if (route.name !== 'friends' || !route.arg) {
+    if (!S.profile.name) showWelcome(); else showComeback();
+  }
+  startupReady = true;
+  showStartupQuote();
 }, 350);
 
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
