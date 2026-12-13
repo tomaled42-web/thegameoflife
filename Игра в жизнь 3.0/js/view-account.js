@@ -2,54 +2,87 @@
 'use strict';
 
 /* ---------- вход ---------- */
+const LOGIN_EMAIL_KEY = 'lifegame.loginEmail';
 let loginEmail = '';
+try { loginEmail = localStorage.getItem(LOGIN_EMAIL_KEY) || ''; } catch (e) { }
+INPUTS.loginAddress = el => { loginEmail = el.value; };
+function rememberLoginEmail(email) {
+  loginEmail = email.trim().toLowerCase();
+  try { localStorage.setItem(LOGIN_EMAIL_KEY, loginEmail); } catch (e) { }
+}
+function loginFeedback(form, text = '') {
+  const message = form.querySelector('[data-login-feedback]');
+  message.textContent = text;
+  message.hidden = !text;
+}
+function authErrorText(error, fallback) {
+  const { code, status, name, message = '' } = error || {};
+  if (code === 'over_email_send_rate_limit') return 'Достигнут лимит писем. Подожди и попробуй позже.';
+  if (status === 429 || /rate limit|after \d+ seconds/i.test(message)) return 'Слишком много попыток. Подожди минуту и попробуй снова.';
+  if (navigator.onLine === false || name === 'AuthRetryableFetchError' || /load failed|failed to fetch|network error/i.test(message)) {
+    return 'Не удалось связаться с сервером входа. Попробуй ещё раз или переключись между LTE и Wi-Fi.';
+  }
+  if (code === 'otp_expired') return 'Код устарел или уже использован. Запроси новый и введи код из последнего письма.';
+  if (code === 'email_not_confirmed') return 'Подтверди почту. Для этого войди по коду из письма.';
+  if (code === 'weak_password' || name === 'AuthWeakPasswordError') return 'Выбери более надёжный пароль.';
+  return fallback;
+}
+const AUTH_FEEDBACK = '<p class="sub" data-login-feedback role="alert" hidden></p>';
+function loginEmailField() {
+  return `<label class="field"><span>Почта</span><input class="input" type="email" name="email" value="${esc(loginEmail)}" placeholder="you@mail.ru" autocomplete="username" autocapitalize="off" spellcheck="false" data-input="loginAddress" required autofocus></label>`;
+}
 function openLogin(sub = 'Прогресс будет храниться в облаке и не потеряется при смене телефона.') {
   if (!Cloud.sb) { toast({ icon: 'alert', title: 'Облако недоступно', text: 'Проверь интернет и попробуй ещё раз' }); return; }
   forgetLoginStep();
   openModal(`${modalHead('Вход', sub)}
     <form data-form="loginEmail" class="stack">
-      <label class="field"><span>Почта</span><input class="input" type="email" name="email" value="${esc(loginEmail)}" placeholder="you@mail.ru" autocomplete="email" required autofocus></label>
+      ${loginEmailField()}
       <button class="btn primary block">Получить код</button>
+      ${AUTH_FEEDBACK}
       <div class="sub">Пароль не нужен: пришлём код из 6 цифр. Если аккаунта ещё нет — он создастся.</div>
       <div class="row" style="justify-content:center"><button type="button" class="btn ghost sm" data-act="loginPass">Войти по паролю</button></div>
     </form>`);
 }
 ACTIONS.login = () => { openLogin(); return false; };
-/* вход по паролю — для аккаунтов, которым пароль задан вручную (например, тестовый для проверки) */
 ACTIONS.loginPass = () => {
   openModal(`${modalHead('Вход по паролю', 'Если пароля нет — войди по коду из письма.')}
     <form data-form="loginPass" class="stack">
-      <label class="field"><span>Почта</span><input class="input" type="email" name="email" value="${esc(loginEmail)}" autocomplete="username" required autofocus></label>
+      ${loginEmailField()}
       <label class="field"><span>Пароль</span><input class="input" type="password" name="password" autocomplete="current-password" required></label>
       <button class="btn primary block">Войти</button>
+      ${AUTH_FEEDBACK}
       <div class="row" style="justify-content:center"><button type="button" class="btn ghost sm" data-act="login">Войти по коду</button></div>
     </form>`);
   return false;
 };
 FORMS.loginPass = async (d, form) => {
-  loginEmail = d.email.trim().toLowerCase();
-  const btn = form.querySelector('button.primary'); btn.disabled = true; btn.textContent = 'Проверяем…';
+  rememberLoginEmail(d.email);
+  const btn = form.querySelector('button.primary');
+  if (btn.disabled) return false;
+  btn.disabled = true; btn.textContent = 'Проверяем…'; loginFeedback(form);
   try {
     await cloudSignInPassword(loginEmail, d.password);
-    closeModal(true);
+    if (form.closest('#modal')) closeModal(true);
     toast({ icon: 'check', title: 'Готово, ты в аккаунте', text: 'Прогресс сохраняется в облаке' });
   } catch (e) {
     btn.disabled = false; btn.textContent = 'Войти';
-    toast({ icon: 'alert', title: 'Не удалось войти', text: 'Проверь почту и пароль' });
+    loginFeedback(form, authErrorText(e, 'Проверь почту и пароль или войди по коду.'));
   }
   return false;
 };
 FORMS.loginEmail = async (d, form) => {
-  loginEmail = d.email.trim().toLowerCase();
-  const btn = form.querySelector('button'); btn.disabled = true; btn.textContent = 'Отправляем…';
-  try { await cloudSendCode(loginEmail); }
+  rememberLoginEmail(d.email);
+  const email = loginEmail, btn = form.querySelector('button');
+  if (btn.disabled) return false;
+  btn.disabled = true; btn.textContent = 'Отправляем…'; loginFeedback(form);
+  try { await cloudSendCode(email); }
   catch (e) {
     btn.disabled = false; btn.textContent = 'Получить код';
-    toast({ icon: 'alert', title: 'Не удалось отправить код', text: /rate|limit|seconds/i.test(e.message) ? 'Слишком часто. Подожди минуту и попробуй снова.' : e.message });
+    loginFeedback(form, authErrorText(e, 'Не удалось отправить код. Проверь адрес и попробуй позже.'));
     return false;
   }
-  rememberLoginStep(loginEmail);
-  showCodeStep();
+  rememberLoginStep(email);
+  if (form.closest('#modal')) { loginEmail = email; showCodeStep(); }
   return false;
 };
 /* вызывается при запуске, если пользователь ещё не вошёл, но недавно запросил код */
@@ -60,20 +93,24 @@ function resumeLogin() {
   showCodeStep();
 }
 let resendTimer = null;
+let resendUntil = 0;
 function showCodeStep() {
   openModal(`${modalHead('Код из письма', `Отправили код на ${esc(loginEmail)}. Письмо может прийти в «Спам». Можно спокойно перейти в почту — это окно дождётся.`)}
     <form data-form="loginCode" class="stack">
-      <input class="input" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="10" placeholder="000000" required autofocus data-input="codeInput" style="text-align:center;font-size:26px;letter-spacing:.3em;height:60px">
+      <input type="hidden" name="email" value="${esc(loginEmail)}">
+      <input class="input" name="code" aria-label="Код из письма" inputmode="numeric" autocomplete="one-time-code" maxlength="10" placeholder="000000" required autofocus data-input="codeInput" style="text-align:center;font-size:26px;letter-spacing:.3em;height:60px">
       <button class="btn primary block">Войти</button>
+      ${AUTH_FEEDBACK}
       <div class="row" style="justify-content:space-between">
         <button type="button" class="btn ghost sm" data-act="login">Другая почта</button>
         <button type="button" class="btn ghost sm" data-act="resendCode" id="resendBtn" disabled>Отправить снова</button>
       </div>
     </form>`);
-  let left = 60;
+  resendUntil = (pendingLoginStep()?.t ?? Date.now()) + 60000;
   const tick = () => {
     const b = document.getElementById('resendBtn'); if (!b) { clearInterval(resendTimer); return; }
-    if (left > 0) { b.textContent = `Отправить снова · ${left}`; b.disabled = true; left--; }
+    const left = Math.max(0, Math.ceil((resendUntil - Date.now()) / 1000));
+    if (left > 0) { b.textContent = `Отправить снова · ${left} с`; b.disabled = true; }
     else { b.textContent = 'Отправить снова'; b.disabled = false; clearInterval(resendTimer); }
   };
   clearInterval(resendTimer); tick(); resendTimer = setInterval(tick, 1000);
@@ -84,26 +121,89 @@ INPUTS.codeInput = el => {
   const digits = el.value.replace(/\D/g, '');
   if (digits.length >= 6 && digits.length <= 8 && !el.dataset.sent) {
     el.dataset.sent = '1';
-    setTimeout(() => { const f = el.closest('form'); if (f) f.requestSubmit(); delete el.dataset.sent; }, 150);
+    setTimeout(() => { const f = el.closest('#modal form'); if (f && !f.querySelector('button.primary').disabled) f.requestSubmit(); delete el.dataset.sent; }, 150);
   }
 };
-ACTIONS.resendCode = async () => {
-  try { await cloudSendCode(loginEmail); toast({ icon: 'check', title: 'Код отправлен ещё раз' }); showCodeStep(); }
-  catch (e) { toast({ icon: 'alert', title: 'Не удалось отправить', text: 'Подожди минуту и попробуй снова' }); }
+ACTIONS.resendCode = async btn => {
+  const form = btn.closest('form'), email = form.elements.email.value;
+  if (btn.disabled || Date.now() < resendUntil) return false;
+  btn.disabled = true; btn.textContent = 'Отправляем…'; loginFeedback(form);
+  try {
+    await cloudSendCode(email);
+    rememberLoginStep(email);
+    if (form.closest('#modal')) { loginEmail = email; showCodeStep(); }
+  } catch (e) {
+    btn.disabled = false; btn.textContent = 'Отправить снова';
+    loginFeedback(form, authErrorText(e, 'Не удалось отправить новый код. Попробуй позже.'));
+  }
   return false;
 };
 FORMS.loginCode = async (d, form) => {
-  const btn = form.querySelector('button'); btn.disabled = true; btn.textContent = 'Проверяем…';
+  const btn = form.querySelector('button');
+  if (btn.disabled) return false;
+  const code = d.code.replace(/\D/g, '');
+  if (code.length < 6 || code.length > 8) { loginFeedback(form, 'Введи код целиком.'); return false; }
+  btn.disabled = true; btn.textContent = 'Проверяем…'; loginFeedback(form);
   try {
-    await cloudVerify(loginEmail, d.code.replace(/\D/g, ''));
-    closeModal(true);
+    await cloudVerify(d.email, code);
+    if (form.closest('#modal')) closeModal(true);
     toast({ icon: 'check', title: 'Готово, ты в аккаунте', text: 'Прогресс сохраняется в облаке' });
   } catch (e) {
     btn.disabled = false; btn.textContent = 'Войти';
-    toast({ icon: 'alert', title: 'Код не подошёл', text: 'Проверь цифры или запроси новый код' });
+    loginFeedback(form, authErrorText(e, 'Код не подошёл. Проверь цифры или запроси новый.'));
   }
   return false;
 };
+
+ACTIONS.setAccountPassword = () => {
+  const user = Cloud.user;
+  if (!user?.email || DEMO) return false;
+  openModal(`${modalHead('Пароль для входа', 'С этим паролем можно входить в тот же аккаунт на телефоне.')}
+    <form data-form="setAccountPassword" data-account="${esc(user.id)}" class="stack">
+      <label class="field"><span>Почта</span><input class="input" type="email" name="email" readonly autocomplete="username" value="${esc(user.email)}"></label>
+      <label class="field"><span>Новый пароль</span><input class="input" type="password" name="password" autocomplete="new-password" minlength="8" required autofocus></label>
+      <label class="field hide" data-account-nonce><span>Код подтверждения из письма</span><input class="input" name="nonce" inputmode="numeric" autocomplete="one-time-code" maxlength="10"></label>
+      ${AUTH_FEEDBACK}
+      <button class="btn primary block">Сохранить пароль</button>
+    </form>`);
+  return false;
+};
+FORMS.setAccountPassword = async (d, form) => {
+  if (!Cloud.user || Cloud.user.id !== form.dataset.account || DEMO) return false;
+  const btn = form.querySelector('button.primary');
+  if (btn.disabled) return false;
+  btn.disabled = true; loginFeedback(form);
+  try {
+    await cloudSetPassword(d.password, d.nonce?.replace(/\D/g, ''));
+    if (form.closest('#modal') && Cloud.user?.id === form.dataset.account) {
+      form.reset();
+      closeModal(true);
+      toast({ icon: 'check', title: 'Пароль сохранён', text: 'Теперь можно войти по паролю.' });
+    }
+  } catch (e) {
+    const field = form.querySelector('[data-account-nonce]');
+    if (e.code === 'reauthentication_needed' && field.classList.contains('hide') && form.closest('#modal') && Cloud.user?.id === form.dataset.account) {
+      try {
+        const { error } = await Cloud.sb.auth.reauthenticate();
+        if (error) throw error;
+        if (!form.closest('#modal')) return false;
+        field.classList.remove('hide');
+        form.elements.nonce.required = true;
+        form.elements.nonce.focus();
+        loginFeedback(form, 'Отправили код для подтверждения смены пароля.');
+      } catch (sendError) {
+        loginFeedback(form, authErrorText(sendError, 'Не удалось отправить код подтверждения. Попробуй позже.'));
+      }
+    } else {
+      const help = e.code === 'reauthentication_not_valid' || e.code === 'reauthentication_needed'
+        ? 'Проверь код. Если он устарел, открой эту форму заново и запроси новый.'
+        : 'Не удалось сохранить пароль. Попробуй ещё раз.';
+      loginFeedback(form, authErrorText(e, help));
+    }
+  } finally { btn.disabled = false; }
+  return false;
+};
+
 ACTIONS.logout = async () => {
   if (!await confirmDialog({ title: 'Выйти из аккаунта?', text: 'Прогресс останется в облаке. На этом устройстве он тоже сохранится, пока не войдёшь в другой аккаунт.', ok: 'Выйти' })) return false;
   try {
@@ -281,7 +381,7 @@ function lockedView(title, text, ic = 'crown') {
 /* карточка в настройках */
 function accountCard() {
   const st = premiumState();
-  const statusTxt = { ok: 'синхронизировано', syncing: 'синхронизация…', error: 'нет связи — сохраним позже', off: '', unavailable: 'облако недоступно' }[Cloud.status] || '';
+  const statusTxt = { ok: 'синхронизировано', syncing: 'синхронизация…', conflict: 'сверь сохранения', error: 'нет связи — сохраним позже', off: '', unavailable: 'облако недоступно' }[Cloud.status] || '';
   const subTxt = st.kind === 'checking' ? ACCESS_CHECK_TEXT : st.until === 'infinity' ? 'Бессрочный доступ'
     : st.kind === 'open' ? '' : st.kind === 'premium' ? `Подписка активна до ${new Date(st.until).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', year: 'numeric' })}`
     : st.kind === 'trial' ? `Пробный период до ${new Date(st.until).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long' })}` : 'Бесплатная версия';
@@ -289,7 +389,7 @@ function accountCard() {
     ${Cloud.user ? `<div class="li" style="padding-top:0"><div class="avatar" style="width:40px;height:40px">${esc((Cloud.user.email || '?')[0].toUpperCase())}</div>
         <div class="grow"><b>${esc(Cloud.user.email || '')}</b><small>${Cloud.lastSync ? 'последняя синхронизация: ' + new Date(Cloud.lastSync).toLocaleString('ru-RU', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : 'прогресс в облаке'}</small></div></div>
         ${subTxt ? `<div class="callout ${st.active ? 'acc' : ''} mt">${icon('crown', 16)}<div><b>${subTxt}</b>${st.kind === 'expired' || st.kind === 'trial' ? ' · <a href="#" data-act="paywall" style="text-decoration:underline">Оформить подписку</a>' : ''}</div></div>` : ''}
-        <div class="row wrap mt"><button class="btn sm" data-act="syncNow">${icon('refresh', 14)} Синхронизировать</button><button class="btn sm ghost" data-act="logout">Выйти</button></div>`
+        <div class="row wrap mt"><button class="btn sm" data-act="syncNow">${icon('refresh', 14)} Синхронизировать</button>${Cloud.user.email && !DEMO ? '<button class="btn sm" data-act="setAccountPassword">Задать пароль</button>' : ''}<button class="btn sm ghost" data-act="logout">Выйти</button></div>`
       : Cloud.status === 'restoring' ? '<p class="muted">Восстанавливаем вход в аккаунт…</p>'
       : `<p class="muted" style="margin-top:0">Войди по почте — прогресс будет храниться в облаке, не пропадёт при смене телефона и синхронизируется с компьютером.</p>
         <button class="btn primary" data-act="login">${icon('user', 15)} Войти или создать аккаунт</button>
@@ -297,4 +397,9 @@ function accountCard() {
     <div class="sub mt"><a href="legal/about.html" target="_blank" rel="noopener">О сервисе и тарифы</a> · <a href="legal/offer.html" target="_blank" rel="noopener">Оферта</a> · <a href="legal/privacy.html" target="_blank" rel="noopener">Конфиденциальность</a></div>
   </div>`;
 }
-ACTIONS.syncNow = async () => { await cloudPush(true); if (Cloud.status === 'ok') toast({ icon: 'check', title: 'Синхронизировано' }); };
+ACTIONS.syncNow = async () => {
+  if (Cloud.saveReady && Cloud.dirty) await cloudPush();
+  if (!Cloud.saveReady) await checkCloudSave();
+  else if (!Cloud.dirty) { Cloud.lastPull = 0; await cloudRefresh(); }
+  if (Cloud.status === 'ok') toast({ icon: 'check', title: 'Синхронизировано' });
+};

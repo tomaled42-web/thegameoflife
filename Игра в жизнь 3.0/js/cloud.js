@@ -16,6 +16,7 @@ const Cloud = {
   lastSync: localStorage.getItem('lifegame.lastSync') || '',
   dirty: localStorage.getItem('lifegame.dirty') === '1',
   pushTimer: null, lastPull: 0, busy: false,
+  saveAccount: null, saveVersion: null, saveCheck: null, saveReady: false, saveRevision: 0,
 };
 function cloudMeta() {
   try {
@@ -44,6 +45,13 @@ function cloudInit(onStartupAccount) {
       restoringStoredSession = false;
     }
     if (changed) {
+      clearTimeout(Cloud.pushTimer);
+      Cloud.saveAccount = u ? {} : null;
+      Cloud.saveVersion = null;
+      Cloud.saveReady = false;
+      Cloud.saveCheck = null;
+      Cloud.busy = false;
+      if (document.querySelector('#modal [data-pick-ver]')) closeModal();
       if (typeof resetFriends === 'function') resetFriends();
       Cloud.profile = undefined;
       Cloud.profileRequest = null;
@@ -64,24 +72,36 @@ function cloudInit(onStartupAccount) {
     }
   }
   Cloud.sb.auth.onAuthStateChange(updateAuth);
-  window.addEventListener('online', async () => {
-    if (Cloud.status === 'restoring') {
-      const { data, error } = await Cloud.sb.auth.getSession();
-      if (!error && Cloud.status === 'restoring') updateAuth('INITIAL_SESSION', data.session);
+  let sessionCheck;
+  async function restoreCloudSession() {
+    if (Cloud.status !== 'restoring') return;
+    if (!sessionCheck) {
+      sessionCheck = Cloud.sb.auth.getSession().then(({ data, error }) => {
+        if (!error && Cloud.status === 'restoring') updateAuth('INITIAL_SESSION', data.session);
+      }).catch(() => {}).finally(() => { sessionCheck = null; });
     }
+    await sessionCheck;
+  }
+  window.addEventListener('online', async () => {
+    await restoreCloudSession();
     loadProfile();
-    if (Cloud.dirty) cloudPush();
+    if (Cloud.user && !Cloud.saveReady && Cloud.status !== 'conflict') checkCloudSave();
+    else if (Cloud.dirty) cloudPush();
   });
+  window.addEventListener('focus', restoreCloudSession);
+  window.addEventListener('pageshow', event => { if (event.persisted) restoreCloudSession(); });
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden) {
+      restoreCloudSession();
       loadProfile();
-      cloudRefresh();
+      if (Cloud.user && !Cloud.saveReady && Cloud.status !== 'conflict') checkCloudSave();
+      else cloudRefresh();
     }
   });
 }
 
 /* ---------- вход по коду из письма ---------- */
-/* шаг «код отправлен» помним 15 минут: столько живёт код */
+/* Шаг ввода кода помним 15 минут. Срок действия кода задаёт сервер. */
 const LOGIN_KEY = 'lifegame.loginStep';
 function rememberLoginStep(email) { try { localStorage.setItem(LOGIN_KEY, JSON.stringify({ email, t: Date.now() })); } catch (e) { } }
 function forgetLoginStep() { try { localStorage.removeItem(LOGIN_KEY); } catch (e) { } }
@@ -103,14 +123,19 @@ async function cloudSignInPassword(email, password) {
   const { error } = await Cloud.sb.auth.signInWithPassword({ email, password });
   if (error) throw error;
 }
+async function cloudSetPassword(password, nonce) {
+  const { error } = await Cloud.sb.auth.updateUser(nonce ? { password, nonce } : { password });
+  if (error) throw error;
+}
 async function cloudSignOut() {
   if (Cloud.dirty) await cloudPush();
-  const { error } = await Cloud.sb.auth.signOut();
+  const { error } = await Cloud.sb.auth.signOut({ scope: 'local' });
   if (error) throw error;
 }
 
 /* ---------- синхронизация ---------- */
-const hasProgress = s => (s.xp || 0) > 60 || (s.events || []).length > 3;
+const hasProgress = s => (s.xp || 0) > 60 || Object.values(s.days || {}).some(day => day?.acts > 0) ||
+  (s.events || []).some(event => event && ['quest', 'tracker', 'challenge', 'boss'].includes(event.k));
 const summary = s => ({ xp: s.xp || 0, level: levelInfo(s.xp || 0).level, name: (s.profile || {}).name || '' });
 
 function loadProfile() {
@@ -132,23 +157,42 @@ async function cloudPull() {
   if (error) throw error;
   return data;
 }
-async function cloudPush(force = false) {
-  if (!Cloud.user || !Cloud.sb) return;
-  if (Cloud.busy && !force) { cloudSchedule(); return; }
+async function cloudPush() {
+  if (!Cloud.user || !Cloud.saveReady || DEMO || Cloud.busy) return false;
+  const userId = Cloud.user.id, account = Cloud.saveAccount, version = Cloud.saveVersion, revision = Cloud.saveRevision;
   Cloud.busy = true;
   const now = new Date().toISOString();
   try {
-    const { error } = await Cloud.sb.from('saves').upsert({ user_id: Cloud.user.id, data: S, updated_at: now });
+    const table = Cloud.sb.from('saves');
+    const values = { data: S, updated_at: now };
+    const request = version ? table.update(values).eq('user_id', userId).eq('updated_at', version)
+      : table.insert({ user_id: userId, ...values });
+    const { data, error } = await request.select('updated_at').maybeSingle();
+    if (Cloud.saveAccount !== account) return false;
+    if ((error && !version && error.code === '23505') || (!error && !data)) {
+      Cloud.saveReady = false;
+      Cloud.status = 'conflict';
+      safeRender();
+      return false;
+    }
     if (error) throw error;
-    Cloud.lastSync = now; Cloud.dirty = false; Cloud.status = 'ok';
-  } catch (e) { console.warn('cloud push failed', e); Cloud.status = 'error'; }
-  Cloud.busy = false;
-  cloudMeta();
+    Cloud.saveVersion = Cloud.lastSync = data.updated_at;
+    Cloud.dirty = Cloud.saveRevision !== revision;
+    Cloud.status = 'ok';
+    cloudMeta();
+    if (Cloud.dirty) cloudSchedule();
+    return true;
+  } catch (e) {
+    if (Cloud.saveAccount === account) Cloud.status = 'error';
+    console.warn('cloud push failed', e);
+    return false;
+  } finally { if (Cloud.saveAccount === account) Cloud.busy = false; }
 }
 /* вызывается после каждого локального сохранения */
 function cloudSchedule() {
+  Cloud.saveRevision++;
   Cloud.dirty = true; cloudMeta();
-  if (!Cloud.user) return;
+  if (!Cloud.user || !Cloud.saveReady) return;
   clearTimeout(Cloud.pushTimer);
   Cloud.pushTimer = setTimeout(() => cloudPush(), 2500);
 }
@@ -156,15 +200,17 @@ function applyRemote(remote, reason = 'перед загрузкой из обл
   safeCopy(JSON.stringify(S), reason);
   S = migrate(remote.data);
   try { localStorage.setItem(STORE_KEY, JSON.stringify(S)); } catch (e) { }
-  Cloud.lastSync = remote.updated_at; Cloud.dirty = false; cloudMeta();
+  Cloud.saveVersion = Cloud.lastSync = remote.updated_at; Cloud.dirty = false; cloudMeta();
   rollover();
 }
 /* подтянуть изменения с другого устройства */
 async function cloudRefresh() {
-  if (!Cloud.user || (typeof DEMO !== 'undefined' && DEMO) || Cloud.dirty || Date.now() - Cloud.lastPull < 30000) return;
+  if (!Cloud.user || !Cloud.saveReady || DEMO || Cloud.dirty || Date.now() - Cloud.lastPull < 30000) return;
+  const account = Cloud.saveAccount, revision = Cloud.saveRevision;
   Cloud.lastPull = Date.now();
   try {
     const remote = await cloudPull();
+    if (Cloud.saveAccount !== account || Cloud.dirty || Cloud.saveRevision !== revision) return;
     if (remote && new Date(remote.updated_at) > new Date(Cloud.lastSync || 0)) {
       applyRemote(remote);
       toast({ icon: 'refresh', title: 'Прогресс обновлён', text: 'Подтянуты изменения с другого устройства' });
@@ -173,31 +219,66 @@ async function cloudRefresh() {
   } catch (e) { console.warn('cloud refresh failed', e); }
 }
 async function onSignedIn() {
-  const userId = Cloud.user.id;
+  const account = Cloud.saveAccount;
   safeRender();
-  try {
-    await loadProfile();
-    if (Cloud.user?.id !== userId) return;
-    const remote = await cloudPull();
-    if (Cloud.user?.id !== userId) return;
-    const linked = localStorage.getItem('lifegame.cloudUser');
-    if (!remote) await cloudPush(true);
-    else if (linked === Cloud.user.id) {
-      const remoteNewer = new Date(remote.updated_at) > new Date(Cloud.lastSync || 0);
-      if (Cloud.dirty && remoteNewer) await chooseVersion(remote);
-      else if (remoteNewer) applyRemote(remote);
-      else if (Cloud.dirty) await cloudPush(true);
-    } else if (hasProgress(S)) await chooseVersion(remote);
-    else applyRemote(remote);
-    localStorage.setItem('lifegame.cloudUser', Cloud.user.id);
-    Cloud.status = 'ok';
-  } catch (e) { console.warn('cloud sync failed', e); Cloud.status = 'error'; }
-  Cloud.lastPull = Date.now();
+  const profile = loadProfile();
+  await checkCloudSave();
+  await profile?.catch(() => {});
+  if (Cloud.saveAccount !== account) return;
   if (typeof ensureDebts === 'function') { ensureDebts(); checkDebtHold(); }
   safeRender();
   if (typeof watchPayment === 'function') watchPayment();
   if (typeof trialNudge === 'function') trialNudge();
   if (typeof payAfterLogin === 'function') payAfterLogin();
+}
+
+function checkCloudSave() {
+  if (!Cloud.user || Cloud.saveReady || DEMO) return;
+  if (Cloud.saveCheck) return Cloud.saveCheck;
+  const account = Cloud.saveAccount;
+  Cloud.saveCheck = resolveCloudSave(account, Cloud.user.id).finally(() => {
+    if (Cloud.saveAccount !== account) return;
+    Cloud.saveCheck = null;
+    Cloud.lastPull = Date.now();
+    safeRender();
+  });
+  return Cloud.saveCheck;
+}
+
+async function resolveCloudSave(account, userId) {
+  try {
+    Cloud.status = 'syncing';
+    const remote = await cloudPull();
+    if (Cloud.saveAccount !== account || DEMO) return;
+    const linked = localStorage.getItem('lifegame.cloudUser');
+    const sameVersion = linked === userId && remote?.updated_at === Cloud.lastSync;
+    let upload = !remote || (sameVersion && Cloud.dirty);
+    if (remote && !hasProgress(S) && hasProgress(remote.data)) {
+      applyRemote(remote);
+      upload = false;
+    } else if (remote && !sameVersion) {
+      if (hasProgress(S) && (!hasProgress(remote.data) || linked !== userId || Cloud.dirty)) {
+        const choice = await chooseVersion(remote);
+        if (Cloud.saveAccount !== account) return;
+        if (!choice) { Cloud.status = 'conflict'; return; }
+        upload = choice === 'local';
+        if (upload) safeCopy(JSON.stringify(remote.data), 'облачная версия, заменена версией с устройства');
+      }
+      if (!upload) applyRemote(remote);
+    }
+    Cloud.saveVersion = remote?.updated_at ?? null;
+    Cloud.saveReady = true;
+    localStorage.setItem('lifegame.cloudUser', userId);
+    Cloud.status = 'ok';
+    if (upload) {
+      Cloud.dirty = true;
+      cloudMeta();
+      await cloudPush();
+    }
+  } catch (e) {
+    if (Cloud.saveAccount === account) Cloud.status = 'error';
+    console.warn('cloud sync failed', e);
+  }
 }
 /* на устройстве и в облаке разный прогресс — пусть решает человек; другой вариант остаётся страховочной копией */
 function chooseVersion(remote) {
@@ -209,10 +290,8 @@ function chooseVersion(remote) {
     const m = openModal(`${modalHead('Какой прогресс оставить?', 'В аккаунте уже есть сохранение. Второй вариант не пропадёт — он останется страховочной копией в настройках.')}
       <div class="grid g2">${card('cloud', 'Из облака', r, new Date(remote.updated_at).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long' }))}${card('local', 'На этом устройстве', l, '')}</div>`,
       { onClose: () => resolve(null) });
-    m.querySelectorAll('[data-pick-ver]').forEach(b => b.addEventListener('click', async e => {
+    m.querySelectorAll('[data-pick-ver]').forEach(b => b.addEventListener('click', e => {
       e.stopPropagation(); closeModal(true);
-      if (b.dataset.pickVer === 'cloud') applyRemote(remote);
-      else { safeCopy(JSON.stringify(remote.data), 'облачная версия, заменена версией с устройства'); await cloudPush(true); }
       resolve(b.dataset.pickVer);
     }));
   });
