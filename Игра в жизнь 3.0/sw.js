@@ -1,5 +1,5 @@
 /* Сервис-воркер: офлайн-режим и фоновые напоминания */
-const VERSION = 'lifegame-v29-friends';
+const VERSION = 'lifegame-v31-auth';
 const SHELL = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css',
   'js/theme.js', 'js/util.js', 'js/store.js', 'js/engine.js', 'js/charts.js', 'js/ui.js',
