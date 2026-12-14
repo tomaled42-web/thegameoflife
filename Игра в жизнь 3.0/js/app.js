@@ -69,7 +69,7 @@ function renderSidebar() {
   const r = route.name, nm = S.profile.name || 'Герой', last = lastActiveDay();
   const item = (to, ic, label, extra = '', active = r === to) =>
     `<button class="nav-item ${active ? 'active' : ''}" data-act="nav" data-to="${to}">${icon(ic, 19)}<span>${label}</span>${extra}</button>`;
-  const activeBosses = S.bosses.filter(b => b.status === 'active').length;
+  const activeBosses = visibleBosses().filter(b => b.status === 'active').length;
   const li = levelInfo();
   $('#sidebar').innerHTML = `
     <div class="brand"><div class="brand-mark">${icon('sparkle', 18)}</div><div><b>Игра в жизнь</b><small>Личная RPG · 3.0</small></div></div>
@@ -227,6 +227,18 @@ const startupLayerChanges = new MutationObserver(() => {
   else showStartupQuote();
 });
 
+function dismissStartupQuote(event) {
+  event?.preventDefault();
+  if (!startupDialog.open || startupDialog.classList.contains('closing')) return;
+  startupDialog.classList.add('closing');
+  const fade = startupDialog.getAnimations?.().find(a => a.animationName === 'fadeOut');
+  const close = () => { if (startupDialog.open) startupDialog.close(); };
+  if (fade) fade.finished.then(close, close);
+  else close();
+}
+startupDialog?.addEventListener('submit', dismissStartupQuote);
+startupDialog?.addEventListener('cancel', dismissStartupQuote);
+
 function onStartupAccount(restoredId) {
   if (!startupDialog?.showModal) return;
   startupQuoteAccount = restoredId;
@@ -257,9 +269,10 @@ function showStartupQuote() {
   $('#quote-credit strong').textContent = quote.author;
   $('#quote-credit cite').textContent = '«' + quote.book + '»';
   startupDialog.showModal();
-  const timer = setTimeout(() => startupDialog.close(), 12000);
+  const timer = setTimeout(dismissStartupQuote, 12000);
   startupDialog.addEventListener('close', () => {
     clearTimeout(timer);
+    startupDialog.classList.remove('closing');
     startupLayerChanges.disconnect();
   }, { once: true });
 }

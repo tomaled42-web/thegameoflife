@@ -4,8 +4,9 @@
 let BD = null;   // черновик нового босса
 
 function renderArena() {
-  const act = S.bosses.filter(b => b.status === 'active');
-  const won = S.bosses.filter(b => b.status === 'won').sort((a, b) => a.wonAt < b.wonAt ? 1 : -1);
+  const bosses = visibleBosses();
+  const act = bosses.filter(b => b.status === 'active');
+  const won = bosses.filter(b => b.status === 'won').sort((a, b) => a.wonAt < b.wonAt ? 1 : -1);
   const totalDmg = sum(act, b => b.maxHp - bossState(b).left);
   return `
   <div class="page-h">
@@ -45,10 +46,10 @@ function hpBar(b, st, big) {
 
 /* ---------- страница битвы ---------- */
 function renderBoss(id) {
-  const b = S.bosses.find(x => x.id === id);
+  const b = visibleBosses().find(x => x.id === id);
   if (!b) return `<div class="card mt2">${emptyState('alert', 'Босс не найден', '<button class="btn sm" data-act="nav" data-to="arena">На арену</button>')}</div>`;
   const st = bossState(b), sec = sectionById(b.sectionId), md = metricDef(b.type, b.metric);
-  const hits = S.events.filter(e => (e.hits || []).some(h => h.id === b.id)).slice(-8).reverse();
+  const hits = S.events.filter(e => !hiddenDebtSection(e.s) && (e.hits || []).some(h => h.id === b.id)).slice(-8).reverse();
   const won = b.status === 'won';
   const rules = Object.entries(b.rules || {}).filter(([, v]) => v);
   const needTxt = st.needPerDay != null && !won ? `${fmtNum(Math.abs(st.needPerDay), Math.abs(st.needPerDay) < 3 ? 2 : 0)} ${md.unit} в день` : '—';
@@ -134,7 +135,8 @@ ACTIONS.bossRetreat = async el => {
 
 /* ---------- создание босса ---------- */
 function newDraft() {
-  const sec = visibleSections()[0] || S.sections[0];
+  const sec = visibleSections()[0] || S.sections.find(allowed);
+  if (!sec) return null;
   const d = { sectionId: sec.id, name: '', icon: 'skull', color: COLORS[1], type: 'reach', metric: 'weight', arg: '', start: '', target: '', deadline: addDays(today(), 60),
     rules: { task: 1, pr: 0, workout: 0 }, streakBonus: true, stats: [sec.stat], rewardTitle: '' };
   applySectionDefaults(d, sec);
@@ -149,8 +151,11 @@ function applySectionDefaults(d, sec) {
   d.color = sec.color;
   setDraftArg(d);
 }
+function bossDailyQuests() {
+  return S.quests.filter(q => q.kind === 'daily' && !q.archived && !hiddenDebtSection(q.sectionId));
+}
 function setDraftArg(d) {
-  d.arg = d.metric === 'exercise' ? (exerciseNames()[0] || '') : d.metric === 'abst' ? (S.abstinence.counters[0] || {}).id || '' : d.metric === 'quest_streak' ? (S.quests.find(q => q.kind === 'daily' && !q.archived) || {}).id || '' : '';
+  d.arg = d.metric === 'exercise' ? (exerciseNames()[0] || '') : d.metric === 'abst' ? (S.abstinence.counters[0] || {}).id || '' : d.metric === 'quest_streak' ? bossDailyQuests()[0]?.id || '' : '';
   const s = metricStartValue(d.type, d.metric, d.arg);
   d.start = d.metric === 'manual' ? '' : Math.round(s * 10) / 10;
   d.target = d.metric === 'weight' && S.weight.goal ? S.weight.goal : d.type === 'endure' ? Math.max(30, d.start + 30) : '';
@@ -159,10 +164,11 @@ function setDraftArg(d) {
 
 function renderBossForm() {
   BD ||= newDraft();
+  if (!BD) return `<div class="card mt2">${emptyState('swords', 'Добавь раздел, чтобы создать босса.', '<button class="btn sm" data-act="nav" data-to="sections">К разделам</button>')}</div>`;
   const d = BD, ms = METRICS[d.type];
   const argField = d.metric === 'exercise' ? `<label class="field"><span>Упражнение</span><input class="input" list="bExList" value="${esc(d.arg)}" data-input="bd" name="arg" placeholder="Жим лёжа"><datalist id="bExList">${exerciseNames().map(n => `<option value="${esc(n)}">`).join('')}</datalist></label>`
     : d.metric === 'abst' ? `<label class="field"><span>Счётчик</span><select class="input" name="arg" data-change="bdc">${S.abstinence.counters.map(c => `<option value="${c.id}" ${c.id === d.arg ? 'selected' : ''}>${esc(c.name)}</option>`).join('') || '<option value="">Сначала добавь счётчик в разделе «Воздержание»</option>'}</select></label>`
-    : d.metric === 'quest_streak' ? `<label class="field"><span>Задание</span><select class="input" name="arg" data-change="bdc">${S.quests.filter(q => q.kind === 'daily' && !q.archived).map(q => `<option value="${q.id}" ${q.id === d.arg ? 'selected' : ''}>${esc(q.title)}</option>`).join('')}</select></label>` : '';
+    : d.metric === 'quest_streak' ? `<label class="field"><span>Задание</span><select class="input" name="arg" data-change="bdc">${bossDailyQuests().map(q => `<option value="${q.id}" ${q.id === d.arg ? 'selected' : ''}>${esc(q.title)}</option>`).join('')}</select></label>` : '';
   const unit = metricDef(d.type, d.metric).unit;
   return `
   <div class="page-h"><div><div class="eyebrow"><span class="live"></span>Арена · новый босс</div><h1>Создать <span class="soft">босса</span></h1><p>Здоровье и сложность рассчитаются сами — по цели, сроку и твоей истории.</p></div>

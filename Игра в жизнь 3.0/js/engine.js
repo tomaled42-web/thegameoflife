@@ -94,7 +94,7 @@ function rollover() {
   }
 
   // регенерация боссов при бездействии
-  for (const b of S.bosses) {
+  for (const b of visibleBosses()) {
     if (b.status !== 'active' || b.regenDay === t) continue;
     const idle = diffDays(b.lastHit || b.startDate, t);
     if (idle >= 3) b.regen = Math.min(b.maxHp * 0.15, (b.regen || 0) + b.maxHp * 0.015 * Math.min(idle - 2, b.regenDay ? diffDays(b.regenDay, t) : 1));
@@ -102,7 +102,6 @@ function rollover() {
   }
   S.lastOpen = t;
   if (typeof checkAbstMilestones === 'function') checkAbstMilestones();
-  if (typeof checkDebtHold === 'function') checkDebtHold();
   checkBosses();
   checkAchievements(true);
   saveState();
@@ -220,11 +219,18 @@ function questIndex() {
   _qsCache = {};
   return _qIndex;
 }
-// личный раздел «Долги» виден только владельцу (debts.js)
-const allowed = s => typeof sectionAllowed !== 'function' || sectionAllowed(s);
+// Сохранённые данные выключенного раздела остаются в S.
+const allowed = s => s.id !== 'debts' && s.type !== 'debts';
 function visibleSections() { return S.sections.filter(s => !s.hidden && !s.archived && allowed(s)).sort((a, b) => a.order - b.order); }
 function activeSections() { return S.sections.filter(s => !s.archived && allowed(s)).sort((a, b) => a.order - b.order); }
 function sectionById(id) { return S.sections.find(s => s.id === id); }
+function hiddenDebtSection(id) {
+  return id === 'debts' || sectionById(id)?.type === 'debts';
+}
+function visibleBosses() {
+  return S.bosses.filter(b => !hiddenDebtSection(b.sectionId) &&
+    (b.metric !== 'quest_streak' || !hiddenDebtSection(S.quests.find(q => q.id === b.arg)?.sectionId)));
+}
 function questsOf(sectionId, kind) { return S.quests.filter(x => x.sectionId === sectionId && !x.archived && (!kind || x.kind === kind)); }
 function dailyQuests() {
   const vis = new Set(visibleSections().filter(s => typeof sectionUnlocked !== 'function' || sectionUnlocked(s.id)).map(s => s.id));
@@ -294,7 +300,7 @@ function toggleQuest(id) {
 function autoQuest(key, sectionId) {
   for (const qq of S.quests.filter(x => x.auto === key && !x.archived && (!sectionId || x.sectionId === sectionId))) {
     const sec = sectionById(qq.sectionId);
-    if (sec && !sec.archived) completeQuest(qq, { auto: true });
+    if (sec && !sec.archived && allowed(sec)) completeQuest(qq, { auto: true });
   }
 }
 function tracker(sectionId, xp, note, tags = [], extra = {}) {
@@ -747,7 +753,7 @@ function bossState(b) {
 
 function bossesOnAction(ev, tags) {
   const streak = momentumStreak();
-  for (const b of S.bosses) {
+  for (const b of visibleBosses()) {
     if (b.status !== 'active') continue;
     let units = 0;
     for (const [on, lvl] of Object.entries(b.rules || {})) {
@@ -770,7 +776,7 @@ function bossesOnAction(ev, tags) {
 }
 
 function checkBosses() {
-  for (const b of S.bosses) {
+  for (const b of visibleBosses()) {
     if (b.status !== 'active') continue;
     const st = bossState(b);
     if (b.phases) for (const th of [75, 50, 25]) {
