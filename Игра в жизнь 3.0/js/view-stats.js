@@ -220,7 +220,7 @@ INPUTS.importData = el => {
     if (!data.state || !data.state.sections) throw new Error('bad');
     if (!await confirmDialog({ title: 'Восстановить из копии?', text: `Копия от ${new Date(data.exported).toLocaleString('ru-RU')}. Текущий прогресс на этом устройстве будет заменён.`, ok: 'Восстановить', danger: true })) return;
     safeCopy(JSON.stringify(S), 'перед восстановлением из файла');
-    S = migrate(data.state); saveNow();
+    S = migrate(data.state); saveState();
     if (data.photos && data.photos.length) { await PhotoDB.clear(); for (const p of data.photos) await PhotoDB.put(p); photosCache = null; }
     toast({ icon: 'check', title: 'Прогресс восстановлен' }); render();
   }).catch(() => toast({ icon: 'alert', title: 'Не получилось прочитать файл', text: 'Нужен файл копии из этого приложения.' }));
@@ -230,7 +230,7 @@ ACTIONS.restoreSafe = async el => {
   const c = JSON.parse(localStorage.getItem(el.dataset.k));
   if (!await confirmDialog({ title: 'Вернуть эту копию?', text: 'Текущий прогресс тоже сохранится страховочной копией — его можно будет вернуть обратно.', ok: 'Вернуть' })) return false;
   safeCopy(JSON.stringify(S), 'перед восстановлением');
-  try { S = migrate(JSON.parse(c.raw)); saveNow(); toast({ icon: 'check', title: 'Прогресс восстановлен' }); }
+  try { S = migrate(JSON.parse(c.raw)); saveState(); toast({ icon: 'check', title: 'Прогресс восстановлен' }); }
   catch (e) { toast({ icon: 'alert', title: 'Копия повреждена', text: 'Попробуй другую.' }); }
 };
 ACTIONS.resetAll = async () => {
