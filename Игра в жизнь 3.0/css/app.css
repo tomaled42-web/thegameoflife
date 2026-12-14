@@ -532,10 +532,25 @@ input[type=date].input, input[type=time].input { color-scheme: dark; }
   margin: auto; padding: 18px; border: 0; background: transparent;
   color: var(--text); text-align: center; overscroll-behavior: contain;
 }
-#startup-quote[open] { animation: fade .4s ease-out; }
-#startup-quote::backdrop { background: rgba(5, 6, 8, .52); }
+body { --quote-in: 440ms; --quote-out: 280ms; }
+#startup-quote[open]::backdrop {
+  background: rgba(5, 6, 8, .52);
+  animation: fade var(--quote-in) var(--ease);
+}
+#startup-quote[open] :is(.quote-mark, #quote-text, #quote-credit, form) {
+  animation: quoteReveal 420ms var(--ease) 240ms backwards;
+}
+#startup-quote[open] #quote-credit { animation-delay: 340ms; }
+#startup-quote[open].closing, #startup-quote[open].closing::backdrop {
+  animation: fadeOut var(--quote-out) ease-in-out forwards;
+}
+@keyframes quoteReveal { from { opacity: 0; transform: translateY(8px); } }
 body:has(#startup-quote[open]) { overflow: hidden; }
-body:has(#startup-quote[open]) > :is(.app, .bottom-nav, .toasts, .ambient) { filter: blur(8px); }
+body > :is(.app, .bottom-nav, .toasts, .ambient) { transition: filter var(--quote-out) ease-in-out; }
+body:has(#startup-quote[open]:not(.closing)) > :is(.app, .bottom-nav, .toasts, .ambient) {
+  filter: blur(8px);
+  transition-duration: var(--quote-in);
+}
 #startup-quote figure { margin: 0; }
 .quote-mark { display: block; height: .65em; color: var(--accent); font: 84px/1 Georgia, serif; }
 #quote-text {
@@ -773,4 +788,6 @@ body.demo .app { padding-top: 56px; }
 @keyframes tipIn { from { opacity: 0; transform: translate(-50%, 8px); } }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
+  #startup-quote[open] :is(.quote-mark, #quote-text, #quote-credit, form) { animation-delay: 0ms; }
+  #startup-quote[open]::backdrop { animation-duration: .01ms; }
 }
