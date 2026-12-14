@@ -158,7 +158,7 @@ async function cloudPull() {
   return data;
 }
 async function cloudPush() {
-  if (!Cloud.user || !Cloud.saveReady || DEMO || Cloud.busy) return false;
+  if (!Cloud.user || !Cloud.saveReady || DEMO || Cloud.busy || !Cloud.dirty) return false;
   const userId = Cloud.user.id, account = Cloud.saveAccount, version = Cloud.saveVersion, revision = Cloud.saveRevision;
   Cloud.busy = true;
   const now = new Date().toISOString();
@@ -270,8 +270,8 @@ async function resolveCloudSave(account, userId) {
     Cloud.saveReady = true;
     localStorage.setItem('lifegame.cloudUser', userId);
     Cloud.status = 'ok';
-    if (upload) {
-      Cloud.dirty = true;
+    if (upload) Cloud.dirty = true;
+    if (Cloud.dirty) {
       cloudMeta();
       await cloudPush();
     }
