@@ -181,7 +181,7 @@ function weekCard() {
 }
 
 function arenaPreview() {
-  const act = S.bosses.filter(b => b.status === 'active').slice(0, 2);
+  const act = visibleBosses().filter(b => b.status === 'active').slice(0, 2);
   return `<div class="card">
     <div class="card-h"><h3>${icon('swords', 18)} Арена</h3><button class="btn xs" data-act="nav" data-to="arena">Все боссы</button></div>
     ${act.length ? act.map(b => { const st = bossState(b); return `<div class="li click boss-card" data-boss="${b.id}" data-act="nav" data-to="boss/${b.id}" style="--bc:${b.color}">

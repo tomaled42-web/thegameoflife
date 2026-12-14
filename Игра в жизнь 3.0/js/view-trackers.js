@@ -34,7 +34,7 @@ TRACKERS.weight = sec => {
   const pts = ws.filter(x => x.d >= from);
   const step = W.step || 5, reached = Math.floor(Math.max(0, W.start - (lw ?? W.start)) / step);
   const msCount = Math.max(1, Math.ceil(Math.abs(total) / step));
-  const thisWeek = weekWeigh();
+  const t = today(), todayWeight = W.entries.find(e => e.d === t);
   return `
   <div class="grid g-hero">
     <div class="card glow">
@@ -51,16 +51,14 @@ TRACKERS.weight = sec => {
       <div class="kv"><div><small>Старт</small><b>${fmtNum(W.start, 1)}</b></div><div><small>Пройдено</small><b>${fmtNum(Math.max(0, done), 1)}</b></div><div><small>Осталось</small><b>${fmtNum(Math.max(0, cur - W.goal), 1)}</b></div><div><small>Цель</small><b>${fmtNum(W.goal, 1)}</b></div></div>
     </div>
     <div class="card">
-      <div class="card-h"><h3>${icon('scale', 18)} Взвешивание недели</h3><span class="sub">${fmtShort(weekStart())} – ${fmtShort(addDays(weekStart(), 6))}</span></div>
-      ${thisWeek && !UI.weighEdit ? `<div class="label">На этой неделе · ${relDay(thisWeek.d)}</div>
-        <div class="num num-l" style="margin:8px 0 10px">${fmtNum(thisWeek.kg, 1)}<span class="u">кг</span></div>
-        <div class="row between wrap"><span class="sub">Следующее — с ${fmtDay(addDays(weekStart(), 7))}</span><button class="btn xs" data-act="ui" data-k="weighEdit" data-v="1">${icon('pen', 13)} Исправить</button></div>`
-      : `<form data-form="logWeight" class="stack">
-        <div class="form-grid"><label class="field"><span>Вес, кг</span><input class="input" type="number" step="0.1" min="20" max="400" name="kg" inputmode="decimal" value="${thisWeek ? String(thisWeek.kg) : ''}" placeholder="${lw ? fmtNum(lw, 1).replace(',', '.') : '80.0'}" required></label>
-        <label class="field"><span>Дата</span><input class="input" type="date" name="d" value="${thisWeek ? thisWeek.d : today()}" max="${today()}"></label></div>
-        <button class="btn primary block">${thisWeek ? 'Сохранить' : 'Записать · +15 XP'}</button>
-      </form>`}
-      <div class="callout mt">${icon('info', 16)}<div>Взвешивайся раз в неделю — утром, натощак, в один и тот же день. Ежедневные цифры скачут из-за воды и соли и только сбивают с толку.</div></div>
+      <div class="card-h"><h3>${icon('scale', 18)} Ежедневное взвешивание</h3><span class="sub">${fmtDay(t)}</span></div>
+      <form data-form="logWeight" class="stack">
+        <div class="form-grid"><label class="field"><span>Вес, кг</span><input class="input" type="number" step="0.1" min="20" max="400" name="kg" inputmode="decimal" value="${todayWeight?.kg ?? ''}" placeholder="${lw || '80.0'}" required></label>
+        <label class="field"><span>Дата</span><input class="input" type="date" name="d" value="${t}" max="${t}" required></label></div>
+        <button class="btn primary block">Сохранить вес</button>
+      </form>
+      ${todayWeight ? '<p class="sub">Вес за сегодня записан. Можно исправить замер или выбрать другую дату.</p>' : ''}
+      <p class="sub">Средние за неделю и месяц видны ниже, под графиком.</p>
     </div>
   </div>
   <div class="card mt">
@@ -110,8 +108,8 @@ function weightWeeksCard(sec) {
       return `<tr><td>${label(r.k)}${r.k === cur ? ` <span class="delta acc" style="height:20px">${byWeek ? 'эта неделя' : 'этот месяц'}</span>` : ''}${!byWeek || r.n > 1 ? `<div class="sub">${r.n} ${plural(r.n, ['взвешивание', 'взвешивания', 'взвешиваний'])}</div>` : ''}</td>
         <td style="text-align:right;white-space:nowrap"><b style="font-weight:500">${fmtNum(r.avg, 1)}</b> <span class="dim">кг</span></td>
         <td style="text-align:right;width:84px">${prev ? deltaBadge(r.avg - prev.avg, { digits: 1, suffix: '', invert }) : ''}</td></tr>`; }).join('')}</tbody></table>`
-      : emptyState('scale', 'Взвешивайся раз в неделю — здесь появится история по неделям')}
-    <div class="sub mt">${byWeek ? 'Одно взвешивание в неделю: так видно настоящее направление, без скачков воды.' : 'Средний вес за месяц по недельным взвешиваниям.'}</div>
+      : emptyState('scale', 'Записывай вес — здесь появятся средние значения')}
+    <div class="sub mt">Среднее по сохранённым замерам за ${byWeek ? 'неделю' : 'месяц'}.</div>
   </div>`;
 }
 function weightGoalForm() {
@@ -129,17 +127,20 @@ FORMS.weightGoal = d => {
   if (!S.weight.entries.length) S.weight.entries.push({ d: today(), kg: +d.start });
   saveState(); closeModal(true);
 };
-/* одно взвешивание в неделю: повторная запись в ту же неделю заменяет прежнюю и опыт не даёт */
-function weekWeigh(d = today()) { const ws = weekStart(d); return S.weight.entries.find(e => weekStart(e.d) === ws) || null; }
+/* Дата определяет, какая запись обновится. */
 FORMS.logWeight = d => {
-  const kg = +d.kg; if (!kg) return false;
-  const date = d.d || today(), ws = weekStart(date), had = !!weekWeigh(date);
+  const t = today(), date = d.d || t, kg = Number(d.kg);
+  if (!Number.isFinite(kg) || kg < 20 || kg > 400 ||
+      !/^\d{4}-\d{2}-\d{2}$/.test(date) || ymd(parseDay(date)) !== date || date > t) return false;
   const before = Math.floor(weightLost() / (S.weight.step || 5));
-  S.weight.entries = S.weight.entries.filter(e => weekStart(e.d) !== ws);
+  const had = S.weight.entries.some(e => e.d === date);
+  S.weight.entries = S.weight.entries.filter(e => e.d !== date);
   S.weight.entries.push({ d: date, kg });
-  UI.weighEdit = null;
-  if (had) { toast({ icon: 'check', title: 'Вес недели исправлен', text: `${fmtNum(kg, 1)} кг` }); afterChange(); }
-  else { tracker('weight', 15, 'Взвешивание', ['weigh']); if (ws === weekStart()) autoQuest('weigh'); }
+  if (!had && date === t) {
+    tracker('weight', 5, 'Взвешивание', ['weigh']);
+    autoQuest('weigh');
+  }
+  toast({ icon: 'check', title: had ? 'Замер исправлен' : 'Вес записан', text: fmtDay(date) + ' · ' + fmtNum(kg, 1) + ' кг' });
   const after = Math.floor(weightLost() / (S.weight.step || 5));
   if (after > before && after > (S.weight.milestones.length || 0)) {
     S.weight.milestones.push({ n: after, d: today() });

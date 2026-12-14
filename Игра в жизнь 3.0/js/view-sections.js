@@ -3,7 +3,7 @@
 
 function renderSections() {
   const vis = activeSections().filter(s => !s.hidden), hid = activeSections().filter(s => s.hidden);
-  const arch = S.sections.filter(s => s.archived);
+  const arch = S.sections.filter(s => s.archived && allowed(s));
   return `
   <div class="page-h">
     <div><div class="eyebrow"><span class="live"></span>${vis.length} ${plural(vis.length, ['раздел', 'раздела', 'разделов'])} в игре</div>
@@ -42,7 +42,6 @@ function sectionSummary(s) {
     case 'abstinence': { const c = S.abstinence.counters; return c.length ? c.map(x => `${esc(x.name)}: ${abstDays(x)} дн.`).slice(0, 2).join(' · ') : 'Добавь счётчик'; }
     case 'journal': return `${Object.keys(S.journal).length} записей`;
     case 'gratitude': return `${Object.keys(S.gratitude).length} дней благодарности`;
-    case 'debts': { const D = S.debts || { list: [] }, o = D.list.filter(x => !x.closed); return o.length ? `Осталось ${fmtNum(sum(o.map(x => x.left)))} ₽ · ${debtHoldDays()} дн. без новых` : 'Запиши долги'; }
     case 'content': { const f = followersTotal(); return `Публикации сегодня: ${postsOn(today()).length} из ${contentTarget()}${f != null ? ' · ' + fmtNum(f) + ' подп.' : ''}`; }
     default: return `${questsOf(s.id).length} ${plural(questsOf(s.id).length, ['задание', 'задания', 'заданий'])}`;
   }
