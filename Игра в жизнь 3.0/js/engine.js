@@ -64,6 +64,7 @@ function lastActiveDay(exclude = null) {
 /* Проверка пропущенных дней — вызывается при открытии и смене даты */
 function rollover() {
   const t = today(), y = addDays(t, -1), m = S.momentum;
+  const newDay = S.lastOpen && S.lastOpen !== t;
   if (!m.checked) m.checked = addDays(S.createdAt, -1);
   for (let d = addDays(m.checked, 1); d <= y; d = addDays(d, 1)) {
     if (m.cover[d]) continue;
@@ -104,7 +105,7 @@ function rollover() {
   if (typeof checkAbstMilestones === 'function') checkAbstMilestones();
   checkBosses();
   checkAchievements(true);
-  saveState();
+  saveState(newDay ? { rolloverDay: t } : undefined);
 }
 
 /* ================= События и опыт ================= */
@@ -413,6 +414,104 @@ function weekSummary() {
   const tasks = S.events.filter(e => e.k === 'quest' && e.d >= w).length;
   const prevTasks = S.events.filter(e => e.k === 'quest' && e.d >= pw && e.d < w).length;
   return { cur, prev, delta: prev ? (cur - prev) / prev * 100 : null, rank, total: sorted.length || 1, daysActive, prevActive, tasks, prevTasks };
+}
+
+/* ================= Воля ================= */
+const WILL_LIMIT = 100;
+const WILL_CATEGORIES = {
+  food: ['Питание', 'apple'], delay: ['Прокрастинация', 'clock'],
+  social: ['Социальные сети', 'video'], shopping: ['Импульсивные покупки', 'wallet'],
+  inertia: ['Лень', 'bed'], emotions: ['Эмоции', 'heart'],
+  habits: ['Вредные привычки', 'ban'], other: ['Другое', 'dots'],
+};
+const WILL_DIFFICULTIES = {
+  easy: { name: 'Легко', xp: 5, color: '#63d99a' },
+  medium: { name: 'Средне', xp: 10, color: '#80baff' },
+  hard: { name: 'Сложно', xp: 20, color: '#c19aff' },
+  extreme: { name: 'Очень сложно', xp: 30, color: '#ff7d8a' },
+};
+const WILL_BADGES = [
+  [1, 'Первый шаг', 'shield'], [10, 'Самоконтроль', 'target'],
+  [25, 'Характер', 'mountain'], [50, 'Стальная воля', 'medal'],
+  [100, 'Хозяин разума', 'brain'], [250, 'Непоколебимый', 'castle'],
+  [500, 'Железная дисциплина', 'trophy'], [1000, 'Мастер воли', 'crown'],
+].map(([count, name, icon]) => ({
+  id: 'will-' + count, name, icon, count, desc: 'Воля · ' + willCount(count),
+}));
+function willCount(n) {
+  return fmtNum(n) + ' ' + plural(n, ['победа', 'победы', 'побед']);
+}
+function willWins(state = S) {
+  return state.events.filter(e => e.k === 'will').sort((a, b) => a.t - b.t);
+}
+function willToday(wins = willWins(), day = today()) {
+  const entries = wins.filter(e => e.d === day);
+  return { count: entries.length, xp: sum(entries, e => e.xp) };
+}
+// Даты наград следуют за историей, в том числе при отмене. У значков воли нет бонусных XP.
+function syncWillBadges(state, wins, celebrate = false) {
+  for (const badge of WILL_BADGES) {
+    const milestone = wins[badge.count - 1];
+    if (!milestone) {
+      delete state.achievements[badge.id];
+      continue;
+    }
+    if (celebrate && !state.achievements[badge.id]) {
+      pushFx({ type: 'toast', icon: badge.icon, title: 'Достижение: ' + badge.name, text: badge.desc });
+    }
+    state.achievements[badge.id] = milestone.d;
+  }
+}
+function recordWillWin(category, difficulty, comment = '') {
+  if (!Object.hasOwn(WILL_CATEGORIES, category) || !Object.hasOwn(WILL_DIFFICULTIES, difficulty)) return;
+  const wins = willWins(), day = today();
+  const remaining = Math.max(0, WILL_LIMIT - willToday(wins, day).xp);
+  const xp = Math.min(remaining, WILL_DIFFICULTIES[difficulty].xp);
+  const win = emit({ k: 'will', stat: 'will', d: day, xp, noMult: true,
+    extra: { category, difficulty, comment: comment.trim().slice(0, 500) } });
+  win.time = new Date(win.t).toTimeString().slice(0, 5);
+  wins.push(win);
+  syncWillBadges(S, wins, true);
+  saveState({ willId: win.id });
+  return win;
+}
+function undoWillWin(id) {
+  const wins = willWins(), last = wins.pop();
+  if (!last || last.id !== id) return false;
+  removeEvent(last);
+  syncWillBadges(S, wins);
+  saveState({ willId: id });
+  return true;
+}
+
+// Переносим только неподтверждённые операции на свежую версию того же аккаунта.
+// Повтор после обрыва связи не должен дублировать уже принятые сервером победы.
+function mergeWillChanges(state, ids) {
+  const local = new Map(willWins().map(win => [win.id, win]));
+  const remote = willWins(state);
+  const existing = new Set(remote.map(win => win.id));
+  const removed = new Set(ids.filter(id => existing.has(id) && !local.has(id)));
+  const added = ids.filter(id => !existing.has(id) && local.has(id)).map(id => local.get(id));
+  if (!removed.size && !added.length) return false;
+
+  const affected = new Set(added.map(win => win.d));
+  for (const win of remote) if (removed.has(win.id)) affected.add(win.d);
+  const previousXp = sum(remote, win => win.xp);
+  state.events = state.events.filter(e => e.k !== 'will' || !removed.has(e.id));
+  state.events.push(...added);
+  const wins = willWins(state);
+  const totals = new Map();
+  for (const win of wins) {
+    if (!affected.has(win.d)) continue;
+    const earned = totals.get(win.d) || 0;
+    win.xp = Math.min(WILL_DIFFICULTIES[win.difficulty].xp, WILL_LIMIT - earned);
+    totals.set(win.d, earned + win.xp);
+  }
+  const delta = sum(wins, win => win.xp) - previousXp;
+  state.xp += delta;
+  state.statXp.will += delta;
+  syncWillBadges(state, wins);
+  return true;
 }
 
 /* ================= Достижения ================= */

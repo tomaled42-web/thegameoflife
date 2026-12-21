@@ -172,18 +172,19 @@ function migrate(s) {
 }
 
 let statusTimer = null;
-function saveState() {
+function saveState(change) {
   if (typeof DEMO !== 'undefined' && DEMO) return;   // демо-герой нигде не сохраняется
-  let changed = true;
+  let changed = true, previous;
   try {
     const raw = JSON.stringify(S);
-    changed = raw !== localStorage.getItem(STORE_KEY);
+    previous = localStorage.getItem(STORE_KEY);
+    changed = raw !== previous;
     if (changed) localStorage.setItem(STORE_KEY, raw);
   } catch (e) { console.warn('save failed', e); }
 
   clearTimeout(statusTimer);
   statusTimer = setTimeout(writeStatusForSW, 120);
-  if (changed && typeof cloudSchedule === 'function') cloudSchedule();
+  if (changed && typeof cloudSchedule === 'function') cloudSchedule(change, previous);
 }
 
 /* Краткий статус для сервис-воркера (напоминания в фоне) */
