@@ -23,6 +23,7 @@ function renderHome() {
     </div>
   </div>
   ${homeAlerts()}
+  ${willCard()}
   <div class="grid g-hero">
     ${momentumCard()}
     <div class="m-block">${todayCard()}</div>

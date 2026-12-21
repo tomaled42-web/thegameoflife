@@ -12,7 +12,7 @@ const ROUTES = {
   arena: () => renderArena(),
   'arena-new': () => renderBossForm(),
   boss: id => renderBoss(id),
-  stats: () => renderStats(),
+  stats: tab => tab === 'will' ? renderWillStats() : renderStats(),
   friends: () => renderFriends(),
   profile: () => renderProfile(),
   settings: () => renderSettings(),

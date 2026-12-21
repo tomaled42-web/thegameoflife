@@ -41,6 +41,7 @@ function renderStats() {
     <div><div class="eyebrow"><span class="live"></span>Обновлено только что</div><h1>Статистика</h1><p>Сравнение только с самим собой.</p></div>
     ${segmented('period', Object.entries(PERIODS).map(([k, [, l]]) => [k, l]), UI.period)}
   </div>
+  ${willCard()}
   <div class="grid g4 keep">
     ${kpi('Опыт', fmtNum(xp), 'XP', pct(xp, pxp))}
     ${kpi('Заданий выполнено', tasks, '', pct(tasks, ptasks))}
@@ -95,10 +96,18 @@ ACTIONS.period = el => {
 };
 
 /* ---------- персонаж и достижения ---------- */
+function achievementGrid(badges) {
+  return `<div class="grid g4 keep">${badges.map(a => {
+    const earned = S.achievements[a.id];
+    return `<div class="achv ${earned ? 'on' : ''}"><div class="medal">${icon(a.icon, 24)}</div>
+      <b>${a.name}</b><small>${earned ? (a.count ? 'Воля · ' : '') + fmtDay(earned) : a.desc}</small></div>`;
+  }).join('')}</div>`;
+}
 function renderProfile() {
   const li = levelInfo(), nm = S.profile.name || 'Герой';
   const titles = [...TITLES.filter(([l]) => l <= li.level).map(([, n]) => n), ...S.titles];
-  const got = ACHIEVEMENTS.filter(a => S.achievements[a.id]).length;
+  const badges = [...ACHIEVEMENTS, ...WILL_BADGES];
+  const got = badges.filter(a => S.achievements[a.id]).length;
   const won = S.bosses.filter(b => b.status === 'won').length;
   return `
   <div class="page-h"><div><div class="eyebrow"><span class="live"></span>В игре с ${fmtDay(S.createdAt, true)}</div><h1>${esc(nm)}</h1><p>${esc(currentTitle())} · уровень ${li.level}</p></div>
@@ -119,12 +128,20 @@ function renderProfile() {
     </div>
     <div class="card">
       <div class="card-h"><h3>${icon('user', 18)} Характеристики</h3></div>
-      ${STATS.map(s => { const xp = S.statXp[s.id] || 0; return `<div class="stat-row"><span style="color:${STAT_COLORS[s.id]}">${icon(s.icon, 18)}</span><b>${s.name}</b><span class="sub">ур. ${statLevel(xp)} · ${fmtNum(xp)} XP</span>${bar(statProgress(xp), 'pstat-' + s.id, { cls: 'thin', color: STAT_COLORS[s.id] })}</div>`; }).join('')}
+      ${STATS.map(s => {
+        const xp = S.statXp[s.id] || 0;
+        const label = s.id === 'will'
+          ? `<button class="row" data-act="nav" data-to="stats/will"><b>${s.name}</b>${icon('chevR', 14)}</button>`
+          : `<b>${s.name}</b>`;
+        return `<div class="stat-row"><span style="color:${STAT_COLORS[s.id]}">${icon(s.icon, 18)}</span>
+          ${label}<span class="sub">ур. ${statLevel(xp)} · ${fmtNum(xp)} XP</span>
+          ${bar(statProgress(xp), 'pstat-' + s.id, { cls: 'thin', color: STAT_COLORS[s.id] })}</div>`;
+      }).join('')}
       <div class="sub mt">Каждый раздел качает свою характеристику. Победа над боссом даёт крупный прирост.</div>
     </div>
   </div>
-  <div class="section-title"><h2>Достижения</h2><small>${got} из ${ACHIEVEMENTS.length}</small></div>
-  <div class="grid g4 keep">${[...ACHIEVEMENTS].sort((a, b) => (S.achievements[b.id] ? 1 : 0) - (S.achievements[a.id] ? 1 : 0)).map(a => `<div class="achv ${S.achievements[a.id] ? 'on' : ''}"><div class="medal">${icon(a.icon, 24)}</div><b>${a.name}</b><small>${S.achievements[a.id] ? fmtDay(S.achievements[a.id]) : a.desc}</small></div>`).join('')}</div>
+  <div class="section-title"><h2>Достижения</h2><small>${got} из ${badges.length}</small></div>
+  ${achievementGrid(badges.sort((a, b) => Number(!!S.achievements[b.id]) - Number(!!S.achievements[a.id])))}
   <div class="section-title"><h2>Редкие значки</h2><small>${S.badges.length} из ${RARE_BADGES.length} · выпадают случайно</small></div>
   <div class="grid g4 keep">${RARE_BADGES.map(b => { const g = S.badges.find(x => x.id === b.id); return `<div class="achv ${g ? 'on' : ''}"><div class="medal">${g ? icon(b.icon, 24) : icon('gift', 22)}</div><b>${g ? b.name : '???'}</b><small>${g ? fmtDay(g.d) : 'ещё не выпал'}</small></div>`; }).join('')}</div>`;
 }
