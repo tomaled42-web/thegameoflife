@@ -122,7 +122,24 @@ function levelCard() {
   </div>`;
 }
 
+// Это быстрый вход в журнал, а не ещё один обязательный квест «Идеального дня».
+function todayWorkout() {
+  const sec = visibleSections().find(s => s.id === 'workout');
+  if (!sec || !sectionUnlocked(sec.id)) return '';
+  const count = woWeekCount(weekStart()), goal = S.workouts.weeklyGoal;
+  const done = count >= goal;
+  return `<button type="button" class="quest${done ? ' done' : ''}" data-act="newWorkout">
+    <span class="ico-box sm">${icon(done ? 'check' : 'dumbbell', 18)}</span>
+    <span class="qt"><b>Тренировки</b>
+      <small>${done ? 'Цель взята' : 'За неделю'} · ${count} из ${goal}</small>
+      <span class="qprog">${Array.from({ length: goal }, (_, i) => `<i class="${i < count ? 'on' : ''}"></i>`).join('')}</span>
+    </span>
+    <span class="qx">Записать</span>
+  </button>`;
+}
+
 function todayCard() {
+  const workout = todayWorkout();
   const dq = dailyQuests(), done = dq.filter(x => questStatus(x).done).length;
   const perfect = (S.days[today()] || {}).perfect;
   const secs = visibleSections();
@@ -130,10 +147,10 @@ function todayCard() {
   return `<div class="card">
     <div class="card-h">
       <h3>${icon('check', 18)} Задания на сегодня</h3>
-      <div class="row">${perfect ? '<span class="delta acc">Идеальный день</span>' : `<span class="sub">${dq.length - done ? `осталось ${dq.length - done}` : ''}</span>`}
+      <div class="row">${perfect ? '<span class="delta acc">Идеальный день</span>' : `<span class="sub">${!dq.length ? '' : dq.length - done ? `осталось ${dq.length - done}` : ''}</span>`}
         ${ring(dq.length ? done / dq.length : 0, { size: 40, stroke: 3.5, key: 'today-ring', center: `<span style="font-size:11px;font-weight:500">${done}/${dq.length}</span>` })}</div>
     </div>
-    ${dq.length ? `<div class="quests">${groups.map(g => g.qs.map(qq => questRow(qq, { showSection: true, just: justQuest })).join('')).join('')}</div>`
+    ${dq.length || workout ? `<div class="quests">${workout}${groups.map(g => g.qs.map(qq => questRow(qq, { showSection: true, just: justQuest })).join('')).join('')}</div>`
       : emptyState('check', 'Ежедневных заданий пока нет', '<button class="btn sm" data-act="nav" data-to="sections">Открыть разделы</button>')}
     ${!perfect && dq.length && done ? `<div class="sub mt">${done === dq.length - 1 ? 'Последнее задание — и день станет идеальным (+50 XP)' : 'Выполни все задания, чтобы день стал идеальным: +50 XP и отметка в календаре'}</div>` : ''}
   </div>`;
@@ -153,7 +170,10 @@ ACTIONS.challenge = () => toggleChallenge();
 
 function weeklyQuestsCard() {
   const vis = new Set(visibleSections().map(s => s.id));
-  const wq = S.quests.filter(x => !x.archived && vis.has(x.sectionId) && (x.kind === 'weekly' || (x.kind === 'goal' && !questStatus(x).done)));
+  const wq = S.quests.filter(x => !x.archived && vis.has(x.sectionId) && (
+    (x.kind === 'weekly' && !(x.auto === 'workout' && x.sectionId === 'workout')) ||
+    (x.kind === 'goal' && !questStatus(x).done)
+  ));
   if (!wq.length) return '';
   return `<div class="card">
     <div class="card-h"><h3>${icon('calendar', 18)} Неделя и большие цели</h3><span class="sub">до ${fmtShort(addDays(weekStart(), 6))}</span></div>

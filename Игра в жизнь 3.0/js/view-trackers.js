@@ -19,12 +19,84 @@ ACTIONS.dot = el => {
 ACTIONS.ui = el => { UI[el.dataset.k] = el.dataset.v; };
 
 /* ======================= ВЕС ======================= */
+function nutritionBalance(entry) {
+  const plan = 'План питания ' + fmtNum(entry.plan) + ' ккал';
+  if (!entry.maintenance) return plan;
+  const deficit = entry.maintenance - entry.intake;
+  if (!deficit) return plan + ' · На уровне поддержания';
+  return plan + (deficit > 0 ? ' · Дефицит ' : ' · Выше поддержания на ') + fmtNum(Math.abs(deficit)) + ' ккал';
+}
+function nutritionEntries() {
+  return S.events.filter(e => e.k === 'nutrition').sort((a, b) => b.d.localeCompare(a.d));
+}
+function nutritionCard() {
+  const entries = nutritionEntries();
+  const now = entries.find(e => e.d === today());
+  const history = entries.filter(e => e !== now).slice(0, 7);
+  return `<div class="card mt">
+    <div class="card-h"><h3>${icon('apple', 18)} Питание за день</h3><span class="sub">${fmtDay(today())}</span></div>
+    ${now ? `<div class="row between wrap"><div><div class="num num-m">${fmtNum(now.intake)}<span class="u">ккал</span></div>
+      <span class="sub">${nutritionBalance(now)}</span></div>
+      <span class="chip">+${now.xp} XP</span></div>`
+      : '<div class="muted">Запиши итог дня. За запись — 5 XP, за приближение к личному плану — до 40 XP всего.</div>'}
+    <button class="btn block mt ${now ? '' : 'primary'}" data-act="nutrition">${icon(now ? 'pen' : 'plus', 16)} ${now ? 'Исправить запись' : 'Записать калории'}</button>
+    ${history.length ? `<details class="mt"><summary class="sub">Последние записи</summary>
+      ${history.map(e => `<div class="li"><div class="grow"><b>${fmtDay(e.d)} · ${fmtNum(e.intake)} ккал</b><small>${nutritionBalance(e)}</small></div>+${e.xp} XP</div>`).join('')}</details>` : ''}
+  </div>`;
+}
+ACTIONS.nutrition = () => {
+  const last = nutritionEntries()[0];
+  const now = last?.d === today() ? last : null;
+  const field = (name, label, value) => `<label class="field"><span>${label}, ккал</span>
+    <input class="input" type="number" inputmode="numeric" min="1" step="1" name="${name}" data-input="nutrition" value="${esc(value ?? '')}" ${name === 'maintenance' ? '' : 'required'}></label>`;
+  const m = openModal(modalHead('Питание за день', fmtDay(today())) + `
+    <form class="stack" data-form="nutrition" data-day="${today()}">
+      ${field('plan', 'План питания на день', last?.plan)}
+      ${field('intake', 'Съедено за сегодня', now?.intake)}
+      <div class="callout" aria-live="polite" data-result></div>
+      <details ${last?.maintenance ? 'open' : ''}><summary class="sub">Показать дефицит (необязательно)</summary>
+        ${field('maintenance', 'Для поддержания веса в день', last?.maintenance)}
+      </details>
+      <details><summary class="sub">Как считается опыт</summary>
+        <p class="sub">По плану — 40 XP. За каждые начатые 25 ккал отклонения в любую сторону награда уменьшается на 1 XP. Минимум за запись — 5 XP.</p>
+        <p class="sub">План сохраняется на следующие дни. Пропускать приёмы пищи ради опыта не нужно.</p>
+      </details>
+      <button class="btn primary block">${now ? 'Пересчитать XP' : 'Сохранить итог'}</button>
+    </form>`);
+  INPUTS.nutrition(m.querySelector('[name=intake]'));
+  return false;
+};
+INPUTS.nutrition = el => {
+  const f = el.form, { maintenance, plan, intake } = f.elements;
+  const score = nutritionScore(maintenance.value ? +maintenance.value : null, +plan.value, +intake.value);
+  const old = S.events.find(e => e.k === 'nutrition' && e.d === today());
+  const result = f.querySelector('[data-result]');
+  if (!score) {
+    result.textContent = 'Укажи личный план и итог дня, чтобы увидеть награду.';
+    return;
+  }
+  const diff = score.difference;
+  const status = diff ? `${fmtNum(Math.abs(diff))} ккал ${diff > 0 ? 'выше' : 'ниже'} плана` : 'По плану';
+  result.textContent = `${status} · ${old ? old.xp + ' → ' : ''}${score.xp} XP за день`;
+};
+FORMS.nutrition = (d, form) => {
+  if (form.dataset.day !== today()) {
+    closeModal(true);
+    toast({ icon: 'clock', title: 'Начался новый день', text: 'Открой запись заново.' });
+    return;
+  }
+  const entry = recordNutrition(d.maintenance ? +d.maintenance : null, +d.plan, +d.intake);
+  if (!entry) return false;
+  closeModal(true);
+  toast({ icon: 'apple', title: 'Питание сохранено', text: `${fmtNum(entry.intake)} ккал · ${entry.xp} XP за день` });
+};
+
 TRACKERS.weight = sec => {
   const W = S.weight, ws = sortedWeights(), lw = lastWeight();
   if (!W.start || !W.goal) return `<div class="card glow mb">
     <div class="card-h"><h3>${icon('target', 18)} Старт и цель</h3></div>
     <p class="muted" style="margin-top:0">Задай стартовый и целевой вес — приложение покажет, сколько пути уже пройдено, и отметит каждый этап.</p>
-    ${weightGoalForm()}</div>`;
+    ${weightGoalForm()}</div>${nutritionCard()}`;
   const cur = lw ?? W.start, lastD = ws.length ? ws[ws.length - 1].d : null;
   const total = W.start - W.goal, done = W.start - cur, pct = total ? clamp(done / total, 0, 1) : 0;
   const weekAgo = ws.filter(x => x.d <= addDays(today(), -7)).pop();
@@ -61,6 +133,7 @@ TRACKERS.weight = sec => {
       <p class="sub">Средние за неделю и месяц видны ниже, под графиком.</p>
     </div>
   </div>
+  ${nutritionCard()}
   <div class="card mt">
     <div class="card-h"><h3>${icon('chart', 18)} Динамика веса</h3>${segmented('ui', [['30', '1М'], ['90', '3М'], ['180', '6М'], ['all', 'Всё']], UI.weightPeriod, 'soft').replace(/data-act="ui"/g, 'data-act="ui" data-k="weightPeriod"')}</div>
     ${lineChart({
@@ -295,6 +368,8 @@ ACTIONS.newWorkout = () => { openModal(modalHead('Тренировка', 'Вид
 FORMS.saveWorkout = (d, form) => {
   const min = clamp(Math.round(+d.min || 0), 0, 600);
   if (!min) { toast({ icon: 'alert', title: 'Укажи длительность' }); return false; }
+  if (form.dataset.recorded) return false;
+  form.dataset.recorded = '1';
   const type = WO_TYPES.some(t => t.id === d.type) ? d.type : 'strength', effort = clamp(+d.effort || 2, 1, 3), date = d.d || today();
   const prevLongest = woMin(woRecords().longest || {});
   const goal = S.workouts.weeklyGoal, ws = weekStart(date), before = woWeekCount(ws);
@@ -310,7 +385,7 @@ FORMS.saveWorkout = (d, form) => {
     const st = woWeekStreak();
     pushFx({ type: 'toast', icon: 'flame', title: 'Цель недели взята', text: st > 1 ? `Серия: ${st} ${plural(st, ['неделя', 'недели', 'недель'])} подряд` : 'Начало серии недель' });
   }
-  autoQuest('workout');
+  if (ws === weekStart()) autoQuest('workout');
   afterChange();
 };
 ACTIONS.delWorkout = async el => {

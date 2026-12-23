@@ -416,6 +416,39 @@ function weekSummary() {
   return { cur, prev, delta: prev ? (cur - prev) / prev * 100 : null, rank, total: sorted.length || 1, daysActive, prevActive, tasks, prevTasks };
 }
 
+/* Один итог за день. Опыт зависит от личного плана, поддержание нужно только для справки. */
+function nutritionScore(maintenance, plan, intake) {
+  const valid = n => Number.isSafeInteger(n) && n > 0;
+  if (!valid(plan) || !valid(intake) || (maintenance != null && !valid(maintenance))) return null;
+  const difference = intake - plan;
+  const xp = Math.max(5, 40 - Math.ceil(Math.abs(difference) / 25));
+  return { difference, xp };
+}
+
+function recordNutrition(maintenance, plan, intake) {
+  const score = nutritionScore(maintenance, plan, intake);
+  if (!score) return null;
+  const d = today(), entry = S.events.find(e => e.k === 'nutrition' && e.d === d);
+  const values = { maintenance, plan, intake };
+  if (!entry) {
+    const event = emit({ k: 'nutrition', s: 'weight', d, xp: score.xp, noMult: true,
+      note: 'Питание за день', extra: values });
+    afterChange();
+    return event;
+  }
+  // Меняем только разницу, не повторяем награду, эффекты и зачёт действий.
+  const before = levelInfo().level, delta = score.xp - entry.xp;
+  Object.assign(entry, values, { xp: score.xp });
+  S.xp += delta;
+  if (entry.stat) S.statXp[entry.stat] += delta;
+  eventsVersion++;
+  const level = levelInfo().level;
+  if (delta > 0) pushFx({ type: 'xp', amount: delta, mult: 1 });
+  if (level > before) pushFx({ type: 'levelup', level, title: titleForLevel(level), newTitle: titleForLevel(level) !== titleForLevel(before) });
+  afterChange();
+  return entry;
+}
+
 /* ================= Воля ================= */
 const WILL_LIMIT = 100;
 const WILL_CATEGORIES = {
