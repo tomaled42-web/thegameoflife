@@ -146,7 +146,7 @@ async function cloudSignOut() {
 
 /* ---------- синхронизация ---------- */
 const hasProgress = s => (s.xp || 0) > 60 || Object.values(s.days || {}).some(day => day?.acts > 0) ||
-  (s.events || []).some(event => event && ['quest', 'tracker', 'challenge', 'boss', 'will'].includes(event.k));
+  (s.events || []).some(event => event && ['quest', 'tracker', 'challenge', 'boss', 'will', 'nutrition'].includes(event.k));
 const summary = s => ({ xp: s.xp || 0, level: levelInfo(s.xp || 0).level, name: (s.profile || {}).name || '' });
 
 function loadProfile() {

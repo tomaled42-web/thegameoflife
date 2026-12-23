@@ -154,7 +154,7 @@ ACTIONS.tourReplay = () => { startTour(); return false; };
 const cardByTitle = txt => [...document.querySelectorAll('#view .card')].find(c => { const h = c.querySelector('.card-h h3'); return h && h.textContent.includes(txt); });
 const TOUR = [
   { route: '', el: () => document.querySelector('#view .g-hero > .card'), title: 'Импульс — твоя серия', text: 'Одно задание в день — и огонь не гаснет. Чем длиннее серия, тем больше опыта за каждое дело: ×1,2 с недели, ×1,5 с месяца. Щиты прикроют, если день не задался.' },
-  { route: '', el: () => document.querySelector('#view .quests .quest'), title: 'Задания на сегодня', text: 'Простые дела из твоих разделов: шаги, вода, чтение, тренировка. Нажал на кружок — получил опыт. Ниже весь список дня.' },
+  { route: '', el: () => $$('#view .quests [data-act=quest]').find(el => el.offsetWidth), title: 'Задания на сегодня', text: 'Простые дела из твоих разделов: шаги, вода, чтение, тренировка. Нажал на кружок — получил опыт. Ниже весь список дня.' },
   { route: '', el: () => cardByTitle('Персонаж'), title: 'Уровни и титулы', text: 'Опыт копится в уровни: от Новичка до Легенды. По пути открываются титулы и достижения.' },
   { route: 'sections', el: () => document.querySelector('#view .grid > *') || document.querySelector('#view .card'), title: 'Разделы — сферы жизни', text: 'Вес, тренировки, чтение, медитация и другие. В каждом — свои графики, рекорды и задания. Можно добавить свой раздел.' },
   { route: 's/weight', el: () => document.querySelector('#view .g-hero > .card'), title: 'Видно, как ты меняешься', text: 'Прогресс к цели, графики и этапы. Здесь Алекс уже сбросил 6 кг — и каждый этап принёс награду.' },

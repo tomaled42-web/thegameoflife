@@ -324,6 +324,7 @@ a { color: inherit; text-decoration: none; }
 /* ---------- задания ---------- */
 .quests { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
 .quest { display: flex; align-items: center; gap: 14px; padding: 12px 14px 12px 12px; border-radius: 18px; background: rgba(255,255,255,.025); border: 1px solid transparent; transition: background .25s, border-color .25s, opacity .3s; cursor: pointer; user-select: none; min-height: 62px; }
+button.quest { width: 100%; text-align: left; }
 .quest:hover { background: rgba(255,255,255,.045); border-color: var(--line); }
 .quest .chk { width: 30px; height: 30px; border-radius: 50%; border: 1.5px solid var(--line-2); display: grid; place-items: center; flex: none; color: transparent; transition: .35s var(--ease); position: relative; }
 .quest .chk::after { content: ''; position: absolute; inset: -6px; border-radius: 50%; border: 1px solid var(--qc, var(--accent)); opacity: 0; transform: scale(.6); }
