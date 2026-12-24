@@ -279,13 +279,17 @@ function completeQuest(qq, { auto = false } = {}) {
 function undoQuest(qq) {
   const idx = questIndex()[qq.id] || {};
   let arr = idx[today()];
-  if (qq.kind === 'weekly' && !arr) {
+  if (qq.kind === 'weekly' && (!arr || arr.some(e => e.pushupId))) {
     const ws = weekStart();
-    arr = Object.entries(idx).filter(([d]) => d >= ws).flatMap(([, a]) => a);
+    arr = Object.entries(idx).filter(([d]) => d >= ws && d <= today()).flatMap(([, a]) => a);
   }
   if (qq.kind === 'goal') arr = Object.values(idx).flat();
   if (!arr || !arr.length) return;
-  const ev = arr[arr.length - 1];
+  const ev = [...arr].reverse().find(e => !e.pushupId);
+  if (!ev) {
+    pushFx({ type: 'toast', icon: 'target', title: 'Отметка за отжимания', text: 'Тренировка засчитана автоматически по дневной цели.' });
+    return;
+  }
   removeEvent(ev);
   if (ev.reward) { const rb = S.events.find(e => e.rewardOf === ev.id); if (rb) removeEvent(rb); }
   checkPerfect(true);
@@ -436,17 +440,69 @@ function recordNutrition(maintenance, plan, intake) {
     afterChange();
     return event;
   }
+  Object.assign(entry, values);
+  updateDailyXp(entry, score.xp);
+  afterChange();
+  return entry;
+}
+
+function updateDailyXp(entry, xp) {
   // Меняем только разницу, не повторяем награду, эффекты и зачёт действий.
-  const before = levelInfo().level, delta = score.xp - entry.xp;
-  Object.assign(entry, values, { xp: score.xp });
+  const before = levelInfo().level, delta = xp - entry.xp;
+  entry.xp = xp;
   S.xp += delta;
   if (entry.stat) S.statXp[entry.stat] += delta;
   eventsVersion++;
   const level = levelInfo().level;
   if (delta > 0) pushFx({ type: 'xp', amount: delta, mult: 1 });
   if (level > before) pushFx({ type: 'levelup', level, title: titleForLevel(level), newTitle: titleForLevel(level) !== titleForLevel(before) });
+}
+
+/* Отжимания: один итог в сутки. Только выполнение цели даёт запись в журнале. */
+function pushupScore(reps, goal) {
+  if (!Number.isSafeInteger(reps) || reps < 0 || !Number.isSafeInteger(goal) || goal < 1) return null;
+  const done = reps >= goal;
+  const xp = done ? 40 : reps ? clamp(Math.round(40 * reps / goal), 1, 39) : 0;
+  return { done, xp };
+}
+
+function pushupToday() {
+  const d = today();
+  return S.events.find(e => e.k === 'pushups' && e.d === d);
+}
+function pushupGoal() { return S.workouts.pushupGoal || 150; }
+
+function recordPushups(reps, goal) {
+  const score = pushupScore(reps, goal);
+  if (!score) return null;
+  const d = today();
+  let entry = pushupToday();
+  const wasDone = !!entry && entry.reps >= entry.goal;
+  S.workouts.pushupGoal = goal;
+  if (entry && !reps) removeEvent(entry);
+  else if (entry) {
+    Object.assign(entry, { reps, goal });
+    updateDailyXp(entry, score.xp);
+  } else if (reps) {
+    entry = emit({ k: 'pushups', s: 'workout', xp: score.xp, noMult: true,
+      note: 'Отжимания', extra: { reps, goal } });
+  }
+  if (score.done && !wasDone) {
+    S.workouts.list.push({ id: uid(), d, t: Date.now(), type: 'strength', pushupId: entry.id, reps });
+    const weekly = S.quests.find(q => q.auto === 'workout' && q.kind === 'weekly' && !q.archived && !questStatus(q).done);
+    // Весь XP уже в дневном итоге. Связанная отметка нужна для недельного квеста и Импульса.
+    emit({ k: weekly ? 'quest' : 'tracker', q: weekly?.id, s: 'workout', xp: 0,
+      note: 'Отжимания · цель дня', tags: ['workout'], extra: { pushupId: entry.id } });
+  } else if (wasDone && !score.done) {
+    S.workouts.list = S.workouts.list.filter(w => w.pushupId !== entry.id);
+    const credit = S.events.find(e => e.pushupId === entry.id);
+    if (credit) removeEvent(credit);
+  } else if (score.done) {
+    const workout = S.workouts.list.find(w => w.pushupId === entry.id);
+    if (workout) workout.reps = reps;
+  }
   afterChange();
-  return entry;
+  return { ...score, credited: score.done && !wasDone, revoked: wasDone && !score.done };
 }
 
 /* ================= Воля ================= */
