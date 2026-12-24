@@ -452,7 +452,9 @@ FORMS.saveWorkout = (d, form) => {
 };
 ACTIONS.delWorkout = async el => {
   if (!await confirmDialog({ title: 'Удалить тренировку?', text: 'Опыт за неё останется.', ok: 'Удалить', danger: true })) return false;
-  S.workouts.list = S.workouts.list.filter(w => w.id !== el.dataset.id); saveState();
+  S.workouts.list = S.workouts.list.filter(w => w.id !== el.dataset.id);
+  if (S.journey) updateCampaign();
+  saveState();
 };
 
 /* ======================= ЧТЕНИЕ ======================= */

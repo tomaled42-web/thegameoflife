@@ -30,7 +30,7 @@ const ACT_KINDS = ['quest', 'tracker', 'challenge'];
 
 function streakEnding(d) {
   const c = S.momentum.cover; let n = 0;
-  while (c[d]) { n++; d = addDays(d, -1); }
+  while (c[d]) { if (c[d] !== 'rest') n++; d = addDays(d, -1); }
   return n;
 }
 function momentumStreak() {
@@ -81,8 +81,9 @@ function rollover() {
 
   // возвращение после перерыва
   const last = lastActiveDay();
-  if (last && diffDays(last, t) >= 4 && !(S.comeback && S.comeback.start >= last)) {
-    S.comeback = { start: t, until: addDays(t, 2), gap: diffDays(last, t) - 1, shown: false };
+  const restDays = last ? Object.keys(m.cover).filter(d => d > last && d < t && m.cover[d] === 'rest').length : 0;
+  if (last && diffDays(last, t) - restDays >= 4 && !(S.comeback && S.comeback.start >= last)) {
+    S.comeback = { start: t, until: addDays(t, 2), gap: diffDays(last, t) - restDays - 1, shown: false };
     if (m.broken) m.broken = null;
   }
 
@@ -97,8 +98,10 @@ function rollover() {
   // регенерация боссов при бездействии
   for (const b of visibleBosses()) {
     if (b.status !== 'active' || b.regenDay === t) continue;
-    const idle = diffDays(b.lastHit || b.startDate, t);
-    if (idle >= 3) b.regen = Math.min(b.maxHp * 0.15, (b.regen || 0) + b.maxHp * 0.015 * Math.min(idle - 2, b.regenDay ? diffDays(b.regenDay, t) : 1));
+    const since = b.lastHit || b.startDate;
+    const rests = Object.keys(m.cover).filter(d => d >= since && d < t && m.cover[d] === 'rest').length;
+    const idle = diffDays(since, t) - rests;
+    if (idle >= 3 && m.cover[y] !== 'rest') b.regen = Math.min(b.maxHp * 0.15, (b.regen || 0) + b.maxHp * 0.015 * Math.min(idle - 2, b.regenDay ? diffDays(b.regenDay, t) : 1));
     b.regenDay = t;
   }
   S.lastOpen = t;
@@ -143,7 +146,8 @@ function removeEvent(ev) {
     const r = S.days[ev.d];
     r.acts = Math.max(0, (r.acts || 0) - 1);
     if (r.acts === 0 && ev.d === today()) {
-      if (S.momentum.cover[ev.d] === 'active') delete S.momentum.cover[ev.d];
+      if (r.light) S.momentum.cover[ev.d] = 'rest';
+      else if (S.momentum.cover[ev.d] === 'active') delete S.momentum.cover[ev.d];
       const fb = S.events.find(e => e.d === ev.d && e.note === 'Первое задание дня');
       if (fb) removeEvent(fb);
       r.first = false;
@@ -268,7 +272,7 @@ function completeQuest(qq, { auto = false } = {}) {
   const st = questStatus(qq);
   if (st.done) return null;
   const xp = qq.kind !== 'goal' && qq.target > 1 ? Math.round(qq.xp / qq.target) : qq.xp;
-  const ev = emit({ k: 'quest', q: qq.id, s: qq.sectionId, xp, note: qq.title, tags: ['task'] });
+  const ev = emit({ k: 'quest', q: qq.id, s: qq.sectionId, stat: qq.campaign ? qq.stat : null, xp, note: qq.title, tags: ['task'] });
   if (qq.kind === 'weekly' && questStatus(qq).done) pushFx({ type: 'toast', icon: 'check', title: 'Недельная цель выполнена', text: qq.title });
   if (qq.kind === 'goal') pushFx({ type: 'toast', icon: 'trophy', title: 'Большая цель достигнута', text: qq.title });
   if (!auto) maybeRandomReward(ev, qq);
@@ -665,7 +669,7 @@ function checkAchievements(silent = false) {
     let ok = false; try { ok = a.test(); } catch (e) { ok = false; }
     if (ok) {
       S.achievements[a.id] = today();
-      emit({ k: 'achv', xp: 30, note: 'Достижение: ' + a.name, noMult: true });
+      emit({ k: 'achv', xp: 30, note: 'Достижение: ' + a.name, noMult: true, extra: { achievementId: a.id } });
       pushFx({ type: 'achievement', a });
     }
   }
@@ -989,6 +993,7 @@ function winBoss(b, st) {
 
 /* после любого изменения */
 function afterChange() {
+  if (S.journey) updateCampaign();
   checkBosses();
   checkAchievements();
   saveState();

@@ -7,6 +7,8 @@ let justQuest = null;
 
 const ROUTES = {
   home: () => renderHome(),
+  campaigns: () => renderCampaigns(),
+  week: () => renderJourneyWeek(),
   sections: () => renderSections(),
   s: id => renderSection(id),
   arena: () => renderArena(),
@@ -50,8 +52,8 @@ const rerender = () => render();
 
 /* ---------- верхняя панель ---------- */
 function topbar() {
-  const names = { home: 'Главная', sections: 'Разделы', s: 'Разделы', arena: 'Арена', 'arena-new': 'Арена', boss: 'Арена', stats: 'Статистика', friends: 'Друзья', profile: 'Профиль', settings: 'Настройки' };
-  const groups = { home: 'Обзор', stats: 'Обзор', friends: 'Игра', profile: 'Персонаж', settings: 'Система', arena: 'Игра', 'arena-new': 'Игра', boss: 'Игра', sections: 'Жизнь', s: 'Жизнь' };
+  const names = { campaigns: 'Кампании', week: 'Твоя неделя', home: 'Главная', sections: 'Разделы', s: 'Разделы', arena: 'Арена', 'arena-new': 'Арена', boss: 'Арена', stats: 'Статистика', friends: 'Друзья', profile: 'Профиль', settings: 'Настройки' };
+  const groups = { campaigns: 'Игра', week: 'Обзор', home: 'Обзор', stats: 'Обзор', friends: 'Игра', profile: 'Персонаж', settings: 'Система', arena: 'Игра', 'arena-new': 'Игра', boss: 'Игра', sections: 'Жизнь', s: 'Жизнь' };
   const li = levelInfo(), nm = S.profile.name || 'Герой';
   return `<div class="topbar">
     <div class="crumbs">${icon('home', 18)}<span>${groups[route.name]}</span><span>/</span><b>${names[route.name]}</b></div>
@@ -76,9 +78,10 @@ function renderSidebar() {
     <div class="side-hello"><h3>С возвращением,<br>${esc(nm)}</h3><p>Последняя активность: ${last ? relDay(last) : 'ещё впереди'}</p></div>
     <div class="nav-group">Обзор</div>
     ${item('home', 'grid', 'Главная')}
-    ${item('stats', 'chart', 'Статистика')}
+    ${item('stats', 'chart', 'Статистика', '', ['stats','week'].includes(r))}
     ${item('profile', 'user', 'Персонаж', `<span class="count">${li.level}</span>`)}
     <div class="nav-group">Игра</div>
+    ${item('campaigns', 'flag', 'Кампании')}
     ${item('friends', 'friends', 'Друзья')}
     ${item('arena', 'swords', 'Арена', activeBosses ? `<span class="count">${activeBosses}</span>` : '', ['arena', 'arena-new', 'boss'].includes(r))}
     <div class="nav-group" style="display:flex;justify-content:space-between;align-items:center">Разделы<button class="icon-btn sm plain" data-act="nav" data-to="sections" aria-label="Управлять разделами" style="width:24px;height:24px">${icon('plus', 14)}</button></div>
@@ -104,9 +107,9 @@ function renderBottomNav() {
   const b = (to, ic, label, act) => `<button class="${act ? 'active' : ''}" data-act="nav" data-to="${to}">${icon(ic, 22)}<span>${label}</span></button>`;
   $('#bottomNav').innerHTML =
     b('home', 'grid', 'Главная', r === 'home') +
-    b('sections', 'leaf', 'Разделы', r === 'sections' || r === 's') +
+    b('sections', 'leaf', 'Разделы', ['sections','s','campaigns'].includes(r)) +
     b('arena', 'swords', 'Арена', ['arena', 'arena-new', 'boss'].includes(r)) +
-    b('stats', 'chart', 'Статистика', r === 'stats') +
+    b('stats', 'chart', 'Статистика', ['stats','week'].includes(r)) +
     b('friends', 'friends', 'Друзья', r === 'friends') +
     b('profile', 'user', 'Персонаж', r === 'profile' || r === 'settings');
 }
@@ -184,7 +187,7 @@ function reminderText() {
 }
 function checkReminder() {
   const r = S.settings.reminders;
-  if (!r.enabled || !('Notification' in window) || Notification.permission !== 'granted') return;
+  if (isLightDay() || !r.enabled || !('Notification' in window) || Notification.permission !== 'granted') return;
   const now = new Date(), t = today();
   if (!r.days.includes(now.getDay())) return;
   if ((S.days[t] || {}).acts > 0) return;

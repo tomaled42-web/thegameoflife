@@ -10,6 +10,7 @@ function renderSections() {
       <h1>Разделы <span class="soft">жизни</span></h1><p>Каждый раздел прокачивает характеристику персонажа.</p></div>
     <div class="row wrap"><button class="btn" data-act="manageSections">${icon('menu', 16)} Порядок</button><button class="btn primary" data-act="newSection">${icon('plus', 16)} Новый раздел</button></div>
   </div>
+  <button class="btn mb" data-act="nav" data-to="campaigns">${icon("flag",16)} Кампании</button>
   <div class="grid g3">${vis.map(sectionTile).join('')}</div>
   ${hid.length ? `<div class="section-title"><h2>Скрытые</h2><small>не участвуют в заданиях дня</small></div>
     <div class="card"><div class="list">${hid.map(s => `<div class="li">${sectionIconBox(s, 16, 'sm')}<div class="grow"><b>${esc(s.name)}</b><small>${statName(s.stat)}</small></div>

@@ -22,18 +22,19 @@ function renderHome() {
       <span class="chip">${icon('shield', 14)} Щиты <b>${S.momentum.shields}/${S.settings.maxShields}</b></span>
     </div>
   </div>
-  ${homeAlerts()}
+  ${journeyShortcuts()}
+  ${isLightDay() ? lightCard() : homeAlerts()}
   ${willCard()}
   <div class="grid g-hero">
     ${momentumCard()}
-    <div class="m-block">${todayCard()}</div>
+    <div class="m-block">${campaignToday()}${todayCard()}</div>
     ${levelCard()}
   </div>
   <div class="grid g-main mt">
     <div class="stack">
-      <div class="d-block">${todayCard()}</div>
-      ${challengeCard()}
-      ${weeklyQuestsCard()}
+      <div class="d-block">${campaignToday()}${todayCard()}</div>
+      ${isLightDay() ? '' : challengeCard()}
+      ${isLightDay() ? '' : weeklyQuestsCard()}
     </div>
     <div class="stack">
       ${weekCard()}
@@ -70,7 +71,7 @@ function momentumCard() {
   const shields = Array.from({ length: S.settings.maxShields }, (_, i) => `<span style="color:${i < m.shields ? 'var(--text)' : 'var(--faint)'}">${icon('shield', 16)}</span>`).join('');
   return `<div class="card glow" style="--cg:rgba(220,160,210,${0.12 + tier.lvl * 0.06})">
     <div class="card-h"><h3>${icon('flame', 18)} Импульс</h3>
-      <div class="row">${todayOn ? '<span class="delta up">Сегодня засчитан</span>' : '<span class="delta warn">Ждёт отметки</span>'}</div></div>
+      <div class="row">${m.cover[today()] === 'rest' ? '<span class="delta">Пауза</span>' : todayOn ? '<span class="delta up">Сегодня засчитан</span>' : '<span class="delta warn">Ждёт отметки</span>'}</div></div>
     <div class="momentum">
       <div class="orb" data-lvl="${tier.lvl}" style="--lvl:${tier.lvl}">
         ${ring(pct, { size: window.innerWidth < 900 ? 112 : 132, stroke: 3, key: 'momentum-ring', color: 'rgba(255,255,255,.85)', track: 'rgba(255,255,255,.06)' })}
@@ -98,7 +99,7 @@ function chainRow(n) {
   let html = '';
   for (let i = n - 1; i >= 0; i--) {
     const d = addDays(t, -i), v = c[d], r = S.days[d] || {};
-    html += `<i class="${v === 'active' ? 'on' : v === 'shield' ? 'sh' : v === 'restored' ? 'rs' : ''} ${r.perfect ? 'pf' : ''} ${d === t ? 'td' : ''}" title="${fmtDay(d)}${v === 'shield' ? ' · щит' : v === 'restored' ? ' · восстановлен' : ''}${r.perfect ? ' · идеальный день' : ''}"></i>`;
+    html += `<i class="${v === 'active' ? 'on' : v === 'rest' ? 'pause' : v === 'shield' ? 'sh' : v === 'restored' ? 'rs' : ''} ${r.perfect ? 'pf' : ''} ${d === t ? 'td' : ''}" title="${fmtDay(d)}${v === 'rest' ? ' · отдых' : v === 'shield' ? ' · щит' : v === 'restored' ? ' · восстановлен' : ''}${r.perfect ? ' · идеальный день' : ''}"></i>`;
   }
   return `<div class="chain">${html}</div>`;
 }
@@ -139,6 +140,7 @@ function todayWorkout() {
 }
 
 function todayCard() {
+  if (isLightDay()) return '';
   const workout = todayWorkout();
   const dq = dailyQuests(), done = dq.filter(x => questStatus(x).done).length;
   const perfect = (S.days[today()] || {}).perfect;
@@ -198,6 +200,7 @@ function weekCard() {
     <div class="hr"></div>
     <div class="kv"><div><small>Активных дней</small><b>${w.daysActive}<span class="dim" style="font-size:14px"> / 7</span></b></div><div><small>Заданий</small><b>${w.tasks}</b> ${w.prevTasks ? deltaBadge(w.tasks - w.prevTasks, { suffix: '' }) : ''}</div></div>
     <div class="sub mt">${rankTxt}</div>
+    ${weekLink()}
   </div>`;
 }
 
