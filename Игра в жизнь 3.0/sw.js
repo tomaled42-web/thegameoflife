@@ -1,7 +1,7 @@
 /* Сервис-воркер: офлайн-режим и фоновые напоминания */
-const VERSION = 'lifegame-v37-pushups';
+const VERSION = 'lifegame-v38-journey';
 const SHELL = [
-  './', 'index.html', 'manifest.webmanifest', 'css/app.css',
+  './', 'index.html', 'manifest.webmanifest', 'css/app.css', 'css/journey.css', 'js/journey.js', 'js/view-journey.js',
   'js/theme.js', 'js/util.js', 'js/store.js', 'js/engine.js', 'js/charts.js', 'js/ui.js',
   'js/cloud.js', 'js/view-home.js', 'js/view-sections.js', 'js/view-trackers.js', 'js/view-arena.js', 'js/view-stats.js', 'js/view-account.js', 'js/onboarding.js', 'js/app.js',
   'js/view-friends.js', 'js/view-will.js', 'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png',
@@ -42,7 +42,7 @@ async function backgroundReminder() {
   if (!r.enabled) return;
   const now = new Date();
   const t = now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0') + '-' + String(now.getDate()).padStart(2, '0');
-  if (st.date === t && st.acts > 0) return;
+  if (st.date === t && (st.acts > 0 || st.light)) return;
   if (!(r.days || []).includes(now.getDay())) return;
   if (now.toTimeString().slice(0, 5) < r.time) return;
   const sent = await c.match('/__sent.json').then(x => x ? x.json() : {}).catch(() => ({}));

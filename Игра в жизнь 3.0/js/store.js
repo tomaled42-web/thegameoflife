@@ -193,6 +193,7 @@ function writeStatusForSW() {
   const status = {
     date: today(),
     acts: (S.days[today()] || {}).acts || 0,
+    light: !!S.days[today()]?.light,
     streak: momentumStreak(),
     reminders: S.settings.reminders,
   };

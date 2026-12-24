@@ -41,6 +41,7 @@ function renderStats() {
     <div><div class="eyebrow"><span class="live"></span>Обновлено только что</div><h1>Статистика</h1><p>Сравнение только с самим собой.</p></div>
     ${segmented('period', Object.entries(PERIODS).map(([k, [, l]]) => [k, l]), UI.period)}
   </div>
+  <div class="mb">${weekLink()}</div>
   ${willCard()}
   <div class="grid g4 keep">
     ${kpi('Опыт', fmtNum(xp), 'XP', pct(xp, pxp))}
