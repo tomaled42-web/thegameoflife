@@ -31,6 +31,8 @@ function game() {
       count: () => woWeekCount(weekStart()), row: todayWorkout,
       quest: () => questStatus(S.quests.find(q => q.auto === 'workout')),
       daily: dailyQuests,
+      push: recordPushups, scoreReps: pushupScore, goal: pushupGoal, entry: pushupToday,
+      undoWorkout: () => undoQuest(S.quests.find(q => q.auto === 'workout')),
     })`, context),
     nextDay() { time += 120000; },
   };
@@ -109,4 +111,61 @@ test('today uses workout journal, one submit per form and a fresh count on Monda
   assert.equal(g.quest().count,0);
   s.sections.find(sec=>sec.id==='workout').hidden=true;
   assert.equal(g.row(),'');
+});
+
+test('push-ups award only the difference and count exactly one workout at the target', () => {
+  const g = game(), s = g.state;
+  const d = g.today();
+  // Already active: isolate the push-up reward from first-action and achievement bonuses.
+  s.days[d] = { acts: 1, first: true };
+  s.comeback = { until: d };
+  s.achievements.first = d;
+  assert.equal(g.goal(), 150);
+  for (const [reps, xp, count] of [[50,13,0],[100,27,0],[149,39,0],[150,40,1],[150,40,1],[200,40,1],[75,20,0],[150,40,1],[0,0,0]]) {
+    assert.equal(g.push(reps, 150).xp, xp);
+    assert.equal(g.xpOn(d), xp);
+    assert.equal(s.xp, xp);
+    assert.equal(s.statXp.strength, xp);
+    assert.equal(g.count(), count);
+    assert.equal(g.quest().count, count);
+    assert.equal(s.days[d].acts, 1 + count);
+    assert.equal(g.load().workouts.list.length, count);
+    if (count) {
+      assert.equal(s.workouts.list[0].reps, reps);
+      g.undoWorkout();
+      assert.equal(g.quest().count, 1);
+    }
+  }
+  assert.equal(g.entry(), undefined);
+});
+
+test('push-up goal persists, resets by local date and preserves other workouts', () => {
+  const g = game();
+  g.workout({type:'strength', min:30, effort:1, d:g.today()}, {dataset:{},closest:()=>null});
+  const original = structuredClone(g.state.workouts.list[0]);
+  const xp = g.state.xp;
+  g.push(60, 60);
+  assert.equal(g.count(), 2);
+  assert.equal(g.load().workouts.pushupGoal, 60);
+  g.push(60, 100);
+  assert.equal(g.state.xp, xp + 24);
+  assert.equal(g.count(), 1);
+  assert.deepEqual(structuredClone(g.state.workouts.list[0]), original);
+  g.push(100, 100);
+  g.nextDay();
+  assert.equal(g.goal(), 100);
+  assert.equal(g.entry(), undefined);
+  assert.equal(g.count(), 0);
+  g.push(100, 100);
+  assert.equal(g.count(), 1);
+  assert.equal(g.state.workouts.list.length, 3);
+  assert.equal(g.state.events.filter(e => e.k === 'pushups').length, 2);
+});
+
+test('invalid push-up entries do not touch the save or unlock a workout', () => {
+  const g = game(), original = structuredClone(g.state);
+  for (const args of [[-1,150],[0,0],[1,1.5],[30.5,150],[Infinity,150],[10,NaN]]) {
+    assert.equal(g.push(...args), null);
+  }
+  assert.deepEqual(structuredClone(g.state), original);
 });

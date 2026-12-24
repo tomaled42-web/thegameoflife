@@ -1,5 +1,5 @@
 /* Сервис-воркер: офлайн-режим и фоновые напоминания */
-const VERSION = 'lifegame-v36-nutrition-plan';
+const VERSION = 'lifegame-v37-pushups';
 const SHELL = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css',
   'js/theme.js', 'js/util.js', 'js/store.js', 'js/engine.js', 'js/charts.js', 'js/ui.js',

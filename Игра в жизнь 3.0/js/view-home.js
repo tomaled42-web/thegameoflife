@@ -135,7 +135,7 @@ function todayWorkout() {
       <span class="qprog">${Array.from({ length: goal }, (_, i) => `<i class="${i < count ? 'on' : ''}"></i>`).join('')}</span>
     </span>
     <span class="qx">Записать</span>
-  </button>`;
+  </button>${pushupRow()}`;
 }
 
 function todayCard() {
