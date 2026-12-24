@@ -168,9 +168,8 @@ ACTIONS.weekMove = el => {
 };
 ACTIONS.weekDay = el => { selectedJourneyDay = el.dataset.date; };
 
-function renderJourneyWeek() {
-  const w = selectedWeek();
-  const day = w.days.find(d => d.d === selectedJourneyDay) || w.days.find(d => d.d === today()) ||
+function renderJourneyWeek(w = selectedWeek(), focusDay = selectedJourneyDay) {
+  const day = w.days.find(d => d.d === focusDay) || w.days.find(d => d.d === today()) ||
     w.days.reduce((a,b) => a.xp >= b.xp ? a : b);
   const max = Math.max(1,...w.days.map(d => d.xp));
   const top = w.stats.slice(0,3);

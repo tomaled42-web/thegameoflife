@@ -2,7 +2,7 @@
 'use strict';
 
 /* ---------- демо-режим: чужой «прокачанный» герой, свои данные не трогаются ---------- */
-let DEMO = false, demoBackup = null;
+let DEMO = false;
 
 function buildDemoState() {
   let seed = 7;
@@ -27,7 +27,7 @@ function buildDemoState() {
     ev(d, 'bonus', null, 10, { note: 'Бонус за вход' });
     if (skip.has(d)) continue;
     const n = i === 0 ? 3 : 3 + Math.floor(rnd() * 4);
-    const done = [...daily].sort(() => rnd() - .5).slice(0, n);
+    const done = daily.filter(q => i || q.auto !== 'reading').sort(() => rnd() - .5).slice(0, n);
     for (const q of done) ev(d, 'quest', q.sectionId, q.xp, { q: q.id, note: q.title });
     ev(d, 'bonus', null, 15, { note: 'Первое задание дня' });
     s.momentum.cover[d] = 'active';
@@ -89,168 +89,281 @@ function demoBoss() {
   };
 }
 
-function enterDemo() {
-  if (DEMO) return;
-  demoBackup = S;
-  S = buildDemoState();
-  DEMO = true;
-  eventsVersion++;
-  try { S.bosses.push(demoBoss()); } catch (e) { console.warn('demo boss', e); }
-  // уже пройденные фазы босса и заработанные достижения засчитываем сразу, а не на первом нажатии
-  try { checkBosses(); checkAchievements(true); } catch (e) { }
-  FX.length = 0;
-  document.body.classList.add('demo');
-  showDemoBar();
-  render();
-}
-function exitDemo() {
-  if (!DEMO) return;
-  S = demoBackup || loadState(); demoBackup = null;
-  DEMO = false; eventsVersion++;
-  FX.length = 0;
-  document.body.classList.remove('demo');
-  const bar = document.getElementById('demoBar'); if (bar) bar.remove();
-  endTour(true);
-  go('');
-}
-function showDemoBar() {
-  if (document.getElementById('demoBar')) return;
-  const bar = document.createElement('div');
-  bar.id = 'demoBar'; bar.className = 'demo-bar';
-  bar.innerHTML = `<span class="live"></span><span class="grow">Демо: так выглядит игра через 2 месяца</span><button class="btn xs primary" data-act="demoStart">Начать свою</button>`;
-  document.body.appendChild(bar);
-}
-ACTIONS.demoStart = () => { exitDemo(); startOwnGame(); return false; };
-
-/* после демо или «сразу начать»: имя → предложение пробного периода */
-function startOwnGame() {
-  if (!S.profile.name) showOnboarding();
-  else if (BILLING.paywall && !Cloud.user) showWelcomeOffer();
-}
-
 /* ---------- приветствие ---------- */
 function showWelcome() {
   openModal(`<div class="welcome">
       <div class="welcome-art"><div class="orb-demo">${icon('flame', 34)}</div></div>
       <div class="eyebrow">Добро пожаловать</div>
-      <h2>Твоя жизнь — это игра.<br>Пора её прокачать</h2>
-      <p class="muted">Каждое полезное дело даёт опыт. Растут уровни и характеристики, серии дней зажигают импульс, а большие цели становятся боссами.</p>
+      <h2>Твой первый квест</h2>
+      <p class="muted">Читай, тренируйся и развивай персонажа. Попробуй отметить первое дело на примере Алекса. Это демо, твои данные не изменятся.</p>
       ${themePicker('welcome')}
-      <div class="welcome-points">
-        <div>${icon('check', 16)}<span>Отмечай простые задания</span></div>
-        <div>${icon('zap', 16)}<span>Получай опыт и уровни</span></div>
-        <div>${icon('swords', 16)}<span>Побеждай боссов-целей</span></div>
-      </div>
-      <button class="btn primary block" data-act="welcomeDemo">${icon('eye', 16)} Посмотреть, как это выглядит</button>
-      <button class="btn ghost block" style="margin-top:8px" data-act="welcomeSkip">Сразу начать</button>
+      <button class="btn primary block" data-act="welcomeDemo">${icon('play', 16)} Пройти обучение</button>
+      <button class="btn ghost block" style="margin-top:8px" data-act="welcomeSkip">Начать без обучения</button>
       <button type="button" class="btn ghost sm" style="margin-top:4px" data-act="login">У меня уже есть аккаунт</button>
     </div>`, { onClose: () => { } });
 }
 ACTIONS.welcomeDemo = () => { closeModal(true); startTour(); return false; };
 ACTIONS.welcomeSkip = () => { closeModal(true); showOnboarding(); return false; };
-ACTIONS.tourReplay = () => { startTour(); return false; };
+ACTIONS.tourReplay = () => { startTour(true); return false; };
 
-/* ---------- обучение: подсвечиваем главное, остальное размываем ---------- */
-const cardByTitle = txt => [...document.querySelectorAll('#view .card')].find(c => { const h = c.querySelector('.card-h h3'); return h && h.textContent.includes(txt); });
+
+/* В туре используются те же экраны и квесты, что и в игре. Подменяем
+   профиль только на время синхронного рендера или пробной отметки.
+   Между шагами синхронизация, таймеры и навигация работают с настоящим S. */
+function inTour(tour, action) {
+  const player = S, demo = DEMO, fx = FX.length;
+  const bars = { ...ANIM };
+  try {
+    S = tour.hero;
+    DEMO = true;
+    for (const key of Object.keys(ANIM)) delete ANIM[key];
+    Object.assign(ANIM, tour.bars);
+    return action();
+  } finally {
+    S = player;
+    DEMO = demo;
+    FX.length = fx;
+    tour.bars = { ...ANIM };
+    for (const key of Object.keys(ANIM)) delete ANIM[key];
+    Object.assign(ANIM, bars);
+  }
+}
+
 const TOUR = [
-  { route: '', el: () => document.querySelector('#view .g-hero > .card'), title: 'Импульс — твоя серия', text: 'Одно задание в день — и огонь не гаснет. Чем длиннее серия, тем больше опыта за каждое дело: ×1,2 с недели, ×1,5 с месяца. Щиты прикроют, если день не задался.' },
-  { route: '', el: () => $$('#view .quests [data-act=quest]').find(el => el.offsetWidth), title: 'Задания на сегодня', text: 'Простые дела из твоих разделов: шаги, вода, чтение, тренировка. Нажал на кружок — получил опыт. Ниже весь список дня.' },
-  { route: '', el: () => cardByTitle('Персонаж'), title: 'Уровни и титулы', text: 'Опыт копится в уровни: от Новичка до Легенды. По пути открываются титулы и достижения.' },
-  { route: 'sections', el: () => document.querySelector('#view .grid > *') || document.querySelector('#view .card'), title: 'Разделы — сферы жизни', text: 'Вес, тренировки, чтение, медитация и другие. В каждом — свои графики, рекорды и задания. Можно добавить свой раздел.' },
-  { route: 's/weight', el: () => document.querySelector('#view .g-hero > .card'), title: 'Видно, как ты меняешься', text: 'Прогресс к цели, графики и этапы. Здесь Алекс уже сбросил 6 кг — и каждый этап принёс награду.' },
-  { route: 'arena', el: () => document.querySelector('#view .boss, #view .card'), title: 'Арена: цели — это боссы', text: 'Большая цель превращается в босса со здоровьем. Каждое полезное действие — удар. Победишь к сроку — получишь награду и титул.' },
-  { route: 'stats', el: () => document.querySelector('#view .card'), title: 'Статистика', text: 'Опыт по дням, рост характеристик, лучшие недели. Всё, чтобы видеть: ты правда становишься сильнее.' },
-  { route: 'profile', el: () => document.querySelector('#view .card'), title: 'Твой персонаж', text: 'Семь характеристик — тело, сила, интеллект, дух, воля, мастерство, влияние. Растут от твоих реальных дел.' },
+  { screen: renderHome, focus: t => `[data-act="quest"][data-id="${t.quest.id}"]`, icon: 'book', place: 'Главная · Задания',
+    title: 'Отметь первый квест',
+    text: 'Алекс читал 20 минут. Нажми на выделенное задание, чтобы засчитать чтение и получить опыт.', action: 'Отметить чтение' },
+  { screen: renderHome, focus: '.hero-xp', card: true, icon: 'zap', place: 'Главная · Персонаж',
+    title: t => `+${t.reward} XP за чтение`,
+    text: t => t.quest.xp + ' XP за квест и ещё ' + (t.reward - t.quest.xp) + ' за серию. Чтение развивает интеллект. Заполни шкалу опыта, чтобы перейти на следующий уровень.' },
+  { screen: renderHome, focus: '.momentum', card: true, icon: 'flame', place: 'Главная · Импульс',
+    title: 'Сохраняй серию',
+    text: 'Выполняй хотя бы один квест в день. За серию от 7 дней получаешь на 20% больше опыта. Если пропустишь день, поможет щит.' },
+  { screen: renderHome, focus: '.will-card', icon: 'shield', place: 'Главная · Воля',
+    title: 'Заметь маленькую победу',
+    text: 'Хотел открыть ленту, но вернулся к книге? Нажми «Победил импульс». Так можно заработать до 100 XP за день.' },
+  { screen: renderHome, focus: '[data-act="lightMode"]', icon: 'moon', place: 'Главная · Сложный день',
+    title: 'Можно взять паузу',
+    text: 'Если сил мало, включи «Сложный день». Лёгкие шаги не дают XP. Отдых сохранит серию без расхода щита. Завтра вернётся обычный план.' },
+  { screen: renderSections, focus: '.sec-tile[data-to="s/reading"]', icon: 'leaf', place: 'Разделы · Чтение',
+    title: 'Собери свой план',
+    text: 'Открой «Чтение», чтобы добавить книгу и настроить задания. Для своего увлечения создай новый раздел.' },
+  { screen: renderCampaigns, focus: '.j-route', icon: 'flag', place: 'Разделы · Кампании',
+    title: 'Пройди 30 дней',
+    text: 'В кампании два квеста в день. Чтение Алекса уже засчитано и в плане, и в кампании. За каждые 10 дней открывается достижение.' },
+  { screen: renderArena, focus: '.boss-card', icon: 'swords', place: 'Арена · Игра в жизнь+',
+    title: 'Преврати цель в босса',
+    text: 'Задай цель и срок. Каждый шаг к цели отнимает у босса здоровье. За победу получишь опыт и награду.' },
+  { screen: () => renderJourneyWeek(journeyWeek(), today()), focus: '.j-week', icon: 'chart', place: 'Статистика · Твоя неделя',
+    title: 'Посмотри, как ты вырос',
+    text: 'В «Статистике» открой «Твою неделю». Выбери день на графике или сохрани итоги в Stories. Ты сам решаешь, какие цифры показать.' },
 ];
-let tourStep = -1;
-function startTour() {
-  enterDemo();
-  tourStep = -1;
-  nextTourStep();
-}
-function nextTourStep() {
-  tourStep++;
-  if (tourStep >= TOUR.length) { finishTour(); return; }
-  const st = TOUR[tourStep];
-  if (location.hash.replace(/^#\/?/, '') !== st.route) go(st.route);
-  setTimeout(() => showTourStep(st), 380);
-}
-/* слой обучения создаётся один раз: затемнение, рамка и подсказка между шагами не пересоздаются, а перетекают */
+let currentTour = null;
+const tourReduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+
 function tourLayer() {
-  let ov = document.getElementById('tour');
-  if (ov) return ov;
-  ov = document.createElement('div'); ov.id = 'tour'; ov.className = 'init';
-  ov.innerHTML = `<div class="tour-veil"></div><div class="tour-ring"></div>
-    <div class="tour-tip"><div class="tour-body"></div>
-      <div class="row between"><button class="btn ghost sm" data-act="tourSkip">Пропустить</button><button class="btn primary sm" data-act="tourNext"><span class="tour-next">Дальше</span> ${icon('chevR', 14)}</button></div></div>`;
-  document.body.appendChild(ov);
+  const ov = document.createElement('dialog');
+  ov.id = 'tour';
+  ov.setAttribute('aria-label', 'Обучение на примере Алекса');
+  ov.innerHTML = `<div class="tour-stage" inert><div class="tour-scene"></div></div>
+    <div class="tour-veil"></div>
+    <header class="tour-head">
+      <span>${icon('sparkle',16)} Демо · Алекс</span>
+      <button data-act="tourSkip">Пропустить ${icon('x',15)}</button>
+    </header>
+    <div class="tour-frame">
+      <button class="tour-ring" data-act="tourNext" aria-label="Отметить чтение">
+        <span class="tour-reward"></span>
+      </button>
+    </div>
+    <section class="tour-tip">
+      <div class="tour-meta">
+        <span class="tour-count"></span><div class="tour-dots">${TOUR.map(() => '<i></i>').join('')}</div>
+        <button data-act="tourAuto" aria-pressed="false" aria-label="Автопоказ">${icon('play',14)} Авто</button>
+      </div>
+      <div class="tour-body" aria-live="polite" aria-atomic="true"></div>
+      <div class="row"><button class="btn tour-back" data-act="tourBack" aria-label="Назад">${icon('chevL',18)}</button>
+        <button class="btn primary grow" data-act="tourNext" autofocus><span class="tour-next"></span>${icon('chevR',16)}</button></div>
+    </section>`;
+  $('#layer').appendChild(ov);
   return ov;
 }
-const hole = (x1, y1, x2, y2) => `polygon(evenodd,0 0,100% 0,100% 100%,0 100%,0 0,${x1}px ${y1}px,${x1}px ${y2}px,${x2}px ${y2}px,${x2}px ${y1}px,${x1}px ${y1}px)`;
-let tourBusy = false;
-function showTourStep(st) {
-  const target = st.el();
-  if (!target) { nextTourStep(); return; }
-  tourBusy = true;
-  const ov = tourLayer(), tip = ov.querySelector('.tour-tip'), body = ov.querySelector('.tour-body');
-  ov.classList.add('moving');
-  body.classList.add('out');
-  // плавно докручиваем страницу к цели, а когда она встала — перетекаем рамкой и подсказкой
-  const r0 = target.getBoundingClientRect();
-  const need = r0.top < 70 || r0.bottom > innerHeight - 90;
-  if (need) target.scrollIntoView({ block: 'center', behavior: 'smooth' });
-  setTimeout(() => {
-    const r = target.getBoundingClientRect(), pad = 8, vw = innerWidth, vh = innerHeight;
-    const x1 = Math.max(4, r.left - pad), y1 = Math.max(4, r.top - pad), x2 = Math.min(vw - 4, r.right + pad), y2 = Math.min(vh - 4, r.bottom + pad);
-    ov.querySelector('.tour-veil').style.clipPath = hole(x1, y1, x2, y2);
-    Object.assign(ov.querySelector('.tour-ring').style, { left: x1 + 'px', top: y1 + 'px', width: x2 - x1 + 'px', height: y2 - y1 + 'px' });
-    body.innerHTML = `<div class="tour-dots">${TOUR.map((_, i) => `<i class="${i === tourStep ? 'on' : i < tourStep ? 'done' : ''}"></i>`).join('')}</div><h3>${st.title}</h3><p>${st.text}</p>`;
-    ov.querySelector('.tour-next').textContent = tourStep === TOUR.length - 1 ? 'Готово' : 'Дальше';
-    // подсказка под целью, над ней или, если цель крупная, внизу экрана поверх неё
-    const th = tip.offsetHeight, bottomGap = 16 + (parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--safe-b')) || 0);
-    const top = vh - y2 > th + 24 ? y2 + 14 : y1 > th + 24 ? y1 - 14 - th : vh - th - bottomGap;
-    tip.style.top = Math.round(top) + 'px';
-    body.classList.remove('out');
-    ov.classList.remove('moving');
-    // первый шаг появляется на месте, без «прилёта» рамки из угла
-    if (ov.classList.contains('init')) { void ov.offsetWidth; setTimeout(() => ov.classList.remove('init'), 40); }
-    tourBusy = false;
-  }, need ? 520 : 60);
+
+function startTour(replay = false) {
+  if (currentTour) return;
+  const hero = buildDemoState();
+  const quest = hero.quests.find(q => q.auto === 'reading');
+  hero.journey = { active: 'intellect', runs: { intellect: {
+    pace: 5, links: [quest.id, ''], dates: daysRange(addDays(today(), -14), addDays(today(), -1)),
+  } } };
+  const t = { hero, quest, replay, bars: {}, index: -1, auto: false, reward: 0 };
+  inTour(t, () => {
+    hero.bosses.push(demoBoss());
+    checkBosses();
+    checkAchievements(true);
+  });
+  t.ov = tourLayer();
+  currentTour = t;
+  const { ov } = t;
+  t.scene = $('.tour-scene', ov);
+  t.frame = $('.tour-frame', ov);
+  t.ring = $('.tour-ring', ov);
+  ov.addEventListener('cancel', e => { e.preventDefault(); finishTour(); });
+  ov.addEventListener('keydown', e => {
+    if (!['ArrowLeft','ArrowRight'].includes(e.key)) return;
+    e.preventDefault();
+    if (!e.repeat) nextTourStep(e.key === 'ArrowLeft' ? -1 : 1);
+  });
+  document.documentElement.classList.add('in-tour');
+  ov.showModal();
+  t.observer = new ResizeObserver(() => positionTour(t));
+  showTourStep(t, 0);
+  if (currentTour !== t) return;
+  t.observer.observe(t.frame);
+  t.observer.observe(t.scene);
 }
-function endTour() {
-  tourStep = -1; tourBusy = false;
-  const ov = document.getElementById('tour'); if (!ov) return;
-  ov.removeAttribute('id'); ov.classList.add('leaving');
-  setTimeout(() => ov.remove(), 320);
+
+// Перемещаем сам экран игры. Границы фокуса и доступное место измеряем
+// без трансформации, после раскладки текста и с учётом безопасных зон.
+function positionTour(t, motion = '') {
+  if (currentTour !== t) return;
+  const { scene, frame, ring } = t;
+  const st = TOUR[t.index];
+  // При смене ориентации мобильный и десктопный списки меняются местами.
+  const selector = typeof st.focus === 'function' ? st.focus(t) : st.focus;
+  const el = $$(selector,scene).find(x => x.offsetWidth);
+  const target = st.card ? el?.closest('.card') : el;
+  if (!target) { finishTour(); return; }
+  t.target = target;
+  const space = frame.getBoundingClientRect();
+  const bounds = [space.left,space.top,space.width,space.height,scene.offsetWidth,scene.offsetHeight].join('/');
+  if (!motion && t.bounds === bounds) return;
+  t.bounds = bounds;
+  const previous = getComputedStyle(scene).transform;
+  t.camera?.cancel();
+  scene.style.transform = 'none';
+  const r = target.getBoundingClientRect(), origin = scene.getBoundingClientRect();
+  const scale = Math.min(1.34, Math.max(1,space.width-12)/r.width, Math.max(1,space.height-12)/r.height);
+  const cx = space.left + space.width/2 - origin.left, cy = space.top + space.height/2 - origin.top;
+  const tx = r.left - origin.left + r.width/2, ty = r.top - origin.top + r.height/2;
+  const pose = (s, x = tx, y = ty) => `translate3d(${cx - x*s}px, ${cy - y*s}px, 0) scale(${s})`;
+  const transform = pose(scale);
+  scene.style.transform = transform;
+  ring.style.setProperty('--tour-scale',scale);
+  ring.style.width = r.width*scale+10+'px';
+  ring.style.height = r.height*scale+10+'px';
+  ring.style.borderRadius = (parseFloat(getComputedStyle(target).borderRadius) || 16)*scale+5+'px';
+  if (!motion || tourReduced()) return;
+
+  // На длинном пути немного отдаляемся, сохраняя центр траектории.
+  const pan = motion === 'pan' && previous !== 'none';
+  const frames = [];
+  if (pan) {
+    const m = new DOMMatrix(previous);
+    const x = (cx-m.e)/m.a, y = (cy-m.f)/m.d;
+    frames.push({transform:previous});
+    if (Math.hypot(tx-x,ty-y) > space.height*.6) {
+      frames.push({transform:pose(Math.min(m.a,scale)*.83, (x+tx)/2, (y+ty)/2), offset:.5});
+    }
+  } else {
+    frames.push({transform:pose(scale*.82,tx+24,ty-12),opacity:0});
+  }
+  frames.push({transform,opacity:1});
+  t.camera = scene.animate(frames, {duration:pan ? 720 : 540,easing:'cubic-bezier(.36,0,.19,1)'});
 }
-/* финал обучения: свой прогресс начинается с имени, затем — предложение подписки */
-function finishTour() {
-  endTour();
-  exitDemo();
-  const html = `<div class="welcome">
-      <div class="welcome-art"><div class="orb-demo">${icon('trophy', 34)}</div></div>
-      <div class="eyebrow">Это может быть твой прогресс</div>
-      <h2>Через пару месяцев ты можешь стать совсем другой версией себя</h2>
-      <p class="muted">Сильнее, спокойнее, собраннее — в том, что важно именно тебе: тело, книги, привычки, своё дело. Начни с одного задания сегодня, дальше игра поведёт сама.</p>
-      ${S.profile.name ? `<button class="btn primary block" data-act="tourOffer">${icon('sparkle', 16)} Дальше</button>`
-        : `<form data-form="tourName" class="stack" style="text-align:left">
-        <label class="field"><span>Как к тебе обращаться?</span><input class="input" name="name" placeholder="Имя" maxlength="24" required></label>
-        <button class="btn primary block">${icon('sparkle', 16)} Начать свою игру</button></form>`}
-    </div>`;
-  setTimeout(() => openModal(html, { onClose: () => { } }), 200);
+
+function showTourStep(t, index) {
+  const st = TOUR[index], prev = TOUR[t.index];
+  const changed = !prev || prev.screen !== st.screen;
+  const { ov, scene, ring } = t;
+  t.index = index;
+  t.lastStep = performance.now();
+  const label = typeof st.title === 'function' ? st.title(t) : st.title;
+  const text = typeof st.text === 'function' ? st.text(t) : st.text;
+  const body = $('.tour-body', ov);
+  const firstQuest = !index && !t.reward;
+  body.innerHTML = `<div class="tour-place">${icon(st.icon,16)} ${st.place}</div>
+    <h3>${label}</h3><p>${!index && t.reward ? 'Чтение уже отмечено. За один и тот же квест опыт начисляется один раз.' : text}</p>`;
+  $('.tour-count',ov).textContent = `${index+1} / ${TOUR.length}`;
+  $$('.tour-dots i',ov).forEach((el,i) => el.className = i === index ? 'on' : i < index ? 'done' : '');
+  $('.tour-next',ov).textContent = firstQuest ? st.action : index === TOUR.length-1 ? (t.replay ? 'Готово' : 'Начать свою игру') : 'Дальше';
+  $('.tour-back',ov).disabled = index === 0;
+  if (document.activeElement === ring && !firstQuest) $('.tour-tip [data-act=tourNext]',ov).focus({preventScroll:true});
+  ring.disabled = !firstQuest;
+  ring.classList.toggle('tap',firstQuest);
+  ring.setAttribute('aria-hidden',String(!firstQuest));
+  $('.tour-reward',ov).textContent = '';
+  if (changed) {
+    scene.innerHTML = inTour(t, st.screen);
+    animateAfterRender(scene);
+  }
+  positionTour(t, changed ? 'zoom' : 'pan');
+  if (!tourReduced()) body.animate([{opacity:0,transform:'translateY(8px)'},{opacity:1,transform:'none'}],
+    {duration:320,easing:'ease-out'});
+  t.busy = false;
+  scheduleTour(t);
 }
-FORMS.tourName = d => {
-  S.profile.name = (d.name || '').trim() || 'Герой';
-  saveState();
-  toast({ icon: 'sparkle', title: `Привет, ${S.profile.name}`, text: 'Отметь первое задание — и импульс загорится.' });
-  afterTourOffer();
+
+function scheduleTour(t) {
+  clearTimeout(t.timer);
+  if (!t.auto || document.hidden || t.busy) return;
+  t.timer = setTimeout(() => {
+    if (t === currentTour && t.auto) nextTourStep(1);
+  }, 6500);
+}
+
+async function nextTourStep(dir) {
+  const t = currentTour;
+  if (!t || t.busy || t.index+dir < 0) return;
+  if (t.index > 0 && !tourReduced() && performance.now()-t.lastStep < 260) return;
+  const index = t.index + dir;
+  if (index >= TOUR.length) { finishTour(); return; }
+  t.busy = true;
+  clearTimeout(t.timer);
+  if (!t.index && !t.reward) {
+    const ev = inTour(t, () => completeQuest(t.quest, {auto:true}));
+    if (!ev) { finishTour(); return; }
+    t.reward = ev.xp;
+    t.target.classList.add('done','just');
+    const reward = $('.tour-reward', t.ov);
+    reward.textContent = '+' + t.reward + ' XP';
+    if (!tourReduced()) {
+      await reward.animate([{opacity:0,transform:'translateY(10px)'},{opacity:1,transform:'none',offset:.35},{opacity:1}],
+        {duration:760,easing:'ease-out'}).finished.catch(() => {});
+    }
+    if (currentTour !== t) return;
+    t.scene.innerHTML = inTour(t,renderHome);
+    animateAfterRender(t.scene);
+  } else if (TOUR[t.index].screen !== TOUR[index].screen && !tourReduced()) {
+    await t.scene.animate([{opacity:1},{opacity:0}],{duration:145}).finished.catch(() => {});
+    if (currentTour !== t) return;
+  }
+  showTourStep(t,index);
+}
+
+ACTIONS.tourAuto = el => {
+  const t = currentTour;
+  if (!t) return false;
+  t.auto = !t.auto;
+  el.setAttribute('aria-pressed',String(t.auto));
+  el.innerHTML = t.auto ? icon('pause',14) + ' Пауза' : icon('play',14) + ' Авто';
+  scheduleTour(t);
   return false;
 };
-ACTIONS.tourOffer = () => { afterTourOffer(); return false; };
-function afterTourOffer() {
-  if (BILLING.paywall && premiumState().kind !== 'premium') showWelcomeOffer();
-  else closeModal();
-}
-ACTIONS.tourNext = () => { if (!tourBusy) nextTourStep(); return false; };
+ACTIONS.tourNext = () => { nextTourStep(1); return false; };
+ACTIONS.tourBack = () => { nextTourStep(-1); return false; };
 ACTIONS.tourSkip = () => { finishTour(); return false; };
-window.addEventListener('resize', () => { if (tourStep >= 0 && TOUR[tourStep] && !tourBusy) showTourStep(TOUR[tourStep]); });
+document.addEventListener('visibilitychange', () => { if (currentTour) scheduleTour(currentTour); });
+
+function finishTour() {
+  const t = currentTour;
+  if (!t) return;
+  currentTour = null;
+  clearTimeout(t.timer);
+  t.observer.disconnect();
+  t.camera?.cancel();
+  t.ov.close();
+  t.ov.remove();
+  document.documentElement.classList.remove('in-tour');
+  if (!t.replay && !S.profile.name && !$('#modal')) showOnboarding();
+}
