@@ -1,5 +1,5 @@
 /* Сервис-воркер: офлайн-режим и фоновые напоминания */
-const VERSION = 'lifegame-v38-journey';
+const VERSION = 'lifegame-v39-guided-tour';
 const SHELL = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css', 'css/journey.css', 'js/journey.js', 'js/view-journey.js',
   'js/theme.js', 'js/util.js', 'js/store.js', 'js/engine.js', 'js/charts.js', 'js/ui.js',
