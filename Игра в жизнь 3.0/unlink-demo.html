@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="ru" data-theme="violet">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex,nofollow,noarchive">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'none'; form-action 'none'; base-uri 'none'">
+  <title>Отвязка карты · Демо · Игра в жизнь</title>
+  <link rel="icon" href="icons/icon.svg">
+  <link rel="stylesheet" href="css/app.css">
+  <style>
+    [hidden] { display:none !important }
+    body { display:grid; place-items:center; min-height:100svh; padding:24px 16px }
+    main { position:relative; width:min(100%, 524px); min-width:0 }
+    header, .identity, .method, .demo-plan { display:flex; align-items:center; gap:12px }
+    header, .demo-plan { justify-content:space-between; flex-wrap:wrap }
+    header { margin:0 4px 20px; font-size:16px; font-weight:550; letter-spacing:-.02em }
+    .identity { gap:9px }
+    header small { color:var(--accent); background:rgba(var(--accent-rgb),.07);
+      border:1px solid rgba(var(--accent-rgb),.22); padding:5px 11px; border-radius:20px; font-size:13px }
+    .card { padding:clamp(20px,5vw,32px); --cg:rgba(var(--accent-rgb),.19) }
+    h1, h2, p { margin:0 }
+    h1 { font:500 clamp(26px,6.6vw,34px)/1.13 var(--font-d); letter-spacing:-.04em; margin:7px 0 23px }
+    .demo-plan { font-size:17px; font-weight:550; letter-spacing:-.02em; gap:4px 12px }
+    p, footer, .caption { color:#bdb9c4; line-height:1.55 }
+    .caption { font-size:13px }
+    .method { margin:19px 0; border-block:1px solid var(--line-2); padding:19px 0; font-size:16px; gap:15px }
+    .method svg { flex:none; width:50px; height:50px; border-radius:15px;
+      padding:11px; background:rgba(var(--accent-rgb),.1); color:var(--accent) }
+    .method b { display:block; font-weight:550; margin-bottom:2px }
+    .method span { display:block; font-size:14px; color:var(--up) }
+    .method.off svg { color:var(--up); background:rgba(99,217,154,.09) }
+    .method.off span { color:var(--text) }
+    .btn.block { white-space:normal; height:auto; min-height:50px; padding:12px 16px; font-size:15px; line-height:1.3; margin-top:21px }
+    .btn.block + .btn { margin-top:10px }
+    footer { margin:18px auto 0; font-size:13px; text-align:center; text-wrap:balance }
+    h1:focus { outline:none }
+    @media (max-width:380px) {
+      header { margin-inline:0; font-size:14px; gap:5px }
+      header small { font-size:12px; padding:4px 8px }
+      .method { gap:10px }
+      .method svg { width:38px; height:38px; padding:7px; border-radius:11px }
+    }
+    @media (max-height:640px) {
+      body { padding-block:14px }
+      header, h1 { margin-bottom:12px }
+      .card { padding:20px }
+      .method { margin:12px 0; padding:13px 0 }
+      footer, .btn.block { margin-top:12px }
+    }
+  </style>
+</head>
+<body>
+  <div class="ambient" aria-hidden="true"><i></i><i></i><i></i></div>
+  <main>
+    <header>
+      <span class="identity"><img src="icons/icon.svg" width="36" height="36" alt="">Игра в жизнь</span>
+      <small>Тестовый профиль</small>
+    </header>
+    <section class="card glow" aria-labelledby="heading">
+      <div class="caption">Профиль / Подписка</div>
+      <h1 id="heading" tabindex="-1">Управление подпиской</h1>
+      <div class="demo-plan"><span>Игра в жизнь+</span><span>349 ₽ в месяц</span></div>
+      <p id="period"></p>
+      <div class="method" id="method">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <g id="card"><rect x="2" y="4" width="20" height="16" rx="3"/><path d="M2 9h20M6 15h4"/></g>
+          <path id="tick" hidden d="m5 12 4 4 10-10"/>
+        </svg>
+        <div><b id="instrument"></b><span id="status"></span></div>
+      </div>
+      <div id="active" hidden>
+        <p>Чтобы отключить автопродление, отвяжи карту. Доступ сохранится до конца оплаченного периода.</p>
+        <button class="btn primary block" id="start">Отвязать карту и отключить автопродление</button>
+      </div>
+      <div id="confirming" hidden>
+        <p>Карта будет удалена из профиля. Автопродление отключится сразу, новых списаний не будет. Доступ сохранится до <span id="until"></span></p>
+        <button class="btn primary block" id="unlink">Подтвердить отвязку карты</button>
+        <button class="btn ghost block" id="cancel">Отмена</button>
+      </div>
+      <div id="done" hidden>
+        <p>Новых автоматических списаний не будет. До конца оплаченного периода доступны все функции подписки.</p>
+        <button class="btn block" id="restart">Повторить демонстрацию</button>
+      </div>
+      <noscript>Для демонстрации включи JavaScript.</noscript>
+    </section>
+    <footer>Демонстрация на тестовых данных. Реальные карты и подписки не затрагиваются.</footer>
+  </main>
+  <script>
+    // Only the simulated binding for this tab. No account, payment SDK or API.
+    const element = id => document.getElementById(id);
+    const key = 'lifegame:unlink-demo:v1';
+    const end = new Date();
+    end.setDate(end.getDate() + 14);
+    const date = end.toLocaleDateString('ru-RU', {day:'numeric', month:'long', year:'numeric'});
+    const demo = () => ({ card:'•••• 4242', until:date });
+    let profile = demo();
+    try {
+      const saved = JSON.parse(sessionStorage.getItem(key));
+      if (saved && typeof saved.until === 'string' && saved.until.length < 28 && (saved.card === profile.card || !('card' in saved))) profile = saved;
+    } catch { /* The demo can run in memory when storage is disabled. */ }
+
+    function render(confirm = false, focus = true) {
+      const on = Boolean(profile.card);
+      element('heading').textContent = !on ? 'Карта отвязана' : confirm ? 'Отвязать карту?' : 'Управление подпиской';
+      element('period').textContent = (on ? 'Следующее списание — ' : 'Доступ сохранён до ') + profile.until;
+      element('until').textContent = profile.until;
+      element('instrument').textContent = on ? 'Карта ' + profile.card : 'Нет привязанных карт';
+      element('status').textContent = 'Автопродление ' + (on ? 'включено' : 'выключено');
+      element('method').classList.toggle('off', !on);
+      element('card').toggleAttribute('hidden', !on);
+      element('tick').toggleAttribute('hidden', on);
+      element('active').hidden = !on || confirm;
+      element('confirming').hidden = !on || !confirm;
+      element('done').hidden = on;
+      if (focus) element('heading').focus();
+    }
+    function save() {
+      try { sessionStorage.setItem(key, JSON.stringify(profile)); } catch {}
+      render();
+    }
+    element('start').onclick = () => render(true);
+    element('cancel').onclick = () => render();
+    element('unlink').onclick = () => { delete profile.card; save(); };
+    element('restart').onclick = () => { profile = demo(); save(); };
+    render(false, false);
+  </script>
+</body>
+</html>
