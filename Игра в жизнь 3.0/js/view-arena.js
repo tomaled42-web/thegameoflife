@@ -1,21 +1,45 @@
-/* Арена: боссы, создание, битва, Зал славы */
+/* Цели: боссы, создание, битва, Зал славы */
 'use strict';
 
 let BD = null;   // черновик нового босса
 
-function renderArena() {
+function renderArena(tab) {
+  const sectionIds = new Set(visibleSections().filter(s => sectionUnlocked(s.id)).map(s => s.id));
+  const goals = S.quests.filter(q => q.kind === 'goal' && !q.archived && sectionIds.has(q.sectionId));
+  const pending = goals.filter(q => !questStatus(q).done);
+  const completed = goals.filter(q => questStatus(q).done);
+  const battles = tab === 'battles';
+  const list = rows => `<div class="quests">${rows.map(q => questRow(q, { showSection:true, edit:true, just:justQuest })).join('')}</div>`;
+  return `<div class="page-h"><div><h1>Цели</h1>
+    <p>${battles ? 'Каждое действие приближает победу над боссом.' : 'Выбери результат и отметь его, когда достигнешь.'}</p></div>
+    ${!battles ? '<button class="btn primary" data-act="newGoal">' + icon('plus',16) + ' Новая цель</button>' :
+      isPremium() ? '<button class="btn primary" data-act="newBoss">' + icon('plus',16) + ' Новый босс</button>' : ''}
+  </div>
+  <div class="mb">${segmented('goalFormat', [['simple','Мои цели'],['battles','Битвы с боссами']], battles ? 'battles' : 'simple')}</div>
+  ${battles ? (isPremium() ? renderBattles() : lockedView('Битвы с боссами','Игровой формат целей с этапами и наградами доступен в подписке.', 'swords')) :
+    `<div class="card glow goal-list"><div class="card-h"><h3>${icon('target',18)} В работе</h3><span class="chip">${pending.length}</span></div>
+      ${pending.length ? list(pending) : emptyState('target', completed.length ? 'Все цели достигнуты' : 'Например, прочитать первую книгу на английском', '<button class="btn sm" data-act="newGoal">Добавить цель</button>')}
+    </div>
+    ${completed.length ? `<div class="card mt"><div class="card-h"><h3>${icon('check',18)} Достигнуты</h3><span class="sub">${completed.length}</span></div>${list(completed)}</div>` : ''}`}
+  `;
+}
+ACTIONS.goalFormat = el => { go(el.dataset.v === 'battles' ? 'arena/battles' : 'arena'); return false; };
+ACTIONS.newGoal = () => {
+  const section = visibleSections().find(s => sectionUnlocked(s.id));
+  if (!section) {
+    toast({ icon:'leaf', title:'Сначала добавь или открой раздел для цели' });
+    go('sections');
+  } else openModal(questForm(null, section.id, 'goal'));
+  return false;
+};
+
+function renderBattles() {
   const bosses = visibleBosses();
   const act = bosses.filter(b => b.status === 'active');
   const won = bosses.filter(b => b.status === 'won').sort((a, b) => a.wonAt < b.wonAt ? 1 : -1);
-  const totalDmg = sum(act, b => b.maxHp - bossState(b).left);
   return `
-  <div class="page-h">
-    <div><div class="eyebrow"><span class="live"></span>${act.length} ${plural(act.length, ['активный босс', 'активных босса', 'активных боссов'])} · ${won.length} ${plural(won.length, ['победа', 'победы', 'побед'])}</div>
-      <h1>Арена</h1><p>Большие цели становятся боссами. Каждое действие — удар.</p></div>
-    <button class="btn primary" data-act="newBoss">${icon('plus', 16)} Новый босс</button>
-  </div>
   ${act.length ? `<div class="grid g2">${act.map(bossCard).join('')}</div>`
-    : `<div class="card glow-b" style="--cg:rgba(200,150,200,.25)">${emptyState('swords', 'Арена пуста. Преврати большую цель в босса:<br>«Вес 80 кг», «Жим 100 кг», «50 книг», «90 дней без сахара».', '<button class="btn primary" data-act="newBoss">Создать первого босса</button>')}</div>`}
+    : `<div class="card glow-b" style="--cg:rgba(200,150,200,.25)">${emptyState('swords', 'Попробуй игровой формат. Задай цель, например прочитать 5 книг, и выбери срок.', '<button class="btn primary" data-act="newBoss">Создать первого босса</button>')}</div>`}
   <div class="section-title"><h2>${icon('crown', 18).replace('class="ic ', 'style="display:inline;vertical-align:-3px;margin-right:6px" class="ic ')}Зал славы</h2><small>${won.length ? `${fmtNum(sum(won, b => b.reward.xp))} XP за победы` : ''}</small></div>
   ${won.length ? `<div class="card"><table class="table"><thead><tr><th>Босс</th><th class="d-only">Сложность</th><th>Дата победы</th><th class="d-only">Битва длилась</th><th style="text-align:right">Награда</th></tr></thead><tbody>
     ${won.map(b => `<tr data-act="nav" data-to="boss/${b.id}" style="cursor:pointer"><td><div class="row"><div class="boss-emb" style="--bc:${b.color};width:34px;height:34px;border-radius:11px">${icon(b.icon, 16)}</div><b style="font-weight:500">${esc(b.name)}</b></div></td>
@@ -47,11 +71,11 @@ function hpBar(b, st, big) {
 /* ---------- страница битвы ---------- */
 function renderBoss(id) {
   const b = visibleBosses().find(x => x.id === id);
-  if (!b) return `<div class="card mt2">${emptyState('alert', 'Босс не найден', '<button class="btn sm" data-act="nav" data-to="arena">На арену</button>')}</div>`;
+  if (!b) return `<div class="card mt2">${emptyState('alert', 'Босс не найден', '<button class="btn sm" data-act="nav" data-to="arena/battles">К целям</button>')}</div>`;
   const st = bossState(b), sec = sectionById(b.sectionId), md = metricDef(b.type, b.metric);
   const hits = S.events.filter(e => !hiddenDebtSection(e.s) && (e.hits || []).some(h => h.id === b.id)).slice(-8).reverse();
   const won = b.status === 'won';
-  const rules = Object.entries(b.rules || {}).filter(([, v]) => v);
+  const rules = Object.entries(b.rules || {}).filter(([id, v]) => v && id !== 'challenge');
   const needTxt = st.needPerDay != null && !won ? `${fmtNum(Math.abs(st.needPerDay), Math.abs(st.needPerDay) < 3 ? 2 : 0)} ${md.unit} в день` : '—';
   return `
   <div class="page-h">
@@ -88,7 +112,6 @@ function renderBoss(id) {
       <div class="list">
         <div class="li"><div class="grow"><b>Реальный прогресс к цели</b><small>${md.name} — до 75% здоровья</small></div><span class="chip">${Math.round(st.p * 100)}%</span></div>
         ${rules.map(([k, v]) => `<div class="li"><div class="grow"><b>${BOSS_ACTIONS.find(a => a.id === k)?.name || k}</b><small>${fmtNum(HIT_MULT[v] * b.maxHp * 0.01)} HP за действие</small></div><span class="chip">${HIT_LABELS[v]}</span></div>`).join('')}
-        ${b.streakBonus ? `<div class="li"><div class="grow"><b>Бонус импульса</b><small>+25% урона при серии от 7 дней</small></div><span class="chip">${momentumStreak() >= 7 ? 'активен' : 'ждёт'}</span></div>` : ''}
       </div>
       <div class="sub mt">Действия наносят до 25% здоровья${st.actCapped ? ' — этот запас исчерпан, добивай реальным прогрессом' : ''}. Бездействие 3+ дня позволяет боссу немного восстановиться, но заработанный опыт не отнимается никогда.</div>
     </div>
@@ -129,16 +152,16 @@ ACTIONS.bossDeadline = el => {
 FORMS.bossDeadline = d => { S.bosses.find(x => x.id === d.id).deadline = d.d; closeModal(true); saveState(); };
 ACTIONS.bossRetreat = async el => {
   const b = S.bosses.find(x => x.id === el.dataset.id);
-  if (!await confirmDialog({ title: 'Отступить?', text: 'Босс покинет арену. Никаких штрафов: весь опыт, заработанный в битве, остаётся. Можно вернуться к цели позже с новым боссом.', ok: 'Отступить' })) return false;
-  b.status = 'retreat'; saveState(); go('arena'); return false;
+  if (!await confirmDialog({ title: 'Отступить?', text: 'Битва закончится. Никаких штрафов: весь опыт, заработанный в битве, остаётся. Можно вернуться к цели позже с новым боссом.', ok: 'Отступить' })) return false;
+  b.status = 'retreat'; saveState(); go('arena/battles'); return false;
 };
 
 /* ---------- создание босса ---------- */
 function newDraft() {
-  const sec = visibleSections()[0] || S.sections.find(allowed);
+  const sec = visibleSections()[0];
   if (!sec) return null;
   const d = { sectionId: sec.id, name: '', icon: 'skull', color: COLORS[1], type: 'reach', metric: 'weight', arg: '', start: '', target: '', deadline: addDays(today(), 60),
-    rules: { task: 1, pr: 0, workout: 0 }, streakBonus: true, stats: [sec.stat], rewardTitle: '' };
+    rules: { task: 1, pr: 0, workout: 0 }, stats: [sec.stat], rewardTitle: '' };
   applySectionDefaults(d, sec);
   return d;
 }
@@ -152,7 +175,7 @@ function applySectionDefaults(d, sec) {
   setDraftArg(d);
 }
 function bossDailyQuests() {
-  return S.quests.filter(q => q.kind === 'daily' && !q.archived && !hiddenDebtSection(q.sectionId));
+  return dailyQuests();
 }
 function setDraftArg(d) {
   d.arg = d.metric === 'exercise' ? (exerciseNames()[0] || '') : d.metric === 'abst' ? (S.abstinence.counters[0] || {}).id || '' : d.metric === 'quest_streak' ? bossDailyQuests()[0]?.id || '' : '';
@@ -171,14 +194,14 @@ function renderBossForm() {
     : d.metric === 'quest_streak' ? `<label class="field"><span>Задание</span><select class="input" name="arg" data-change="bdc">${bossDailyQuests().map(q => `<option value="${q.id}" ${q.id === d.arg ? 'selected' : ''}>${esc(q.title)}</option>`).join('')}</select></label>` : '';
   const unit = metricDef(d.type, d.metric).unit;
   return `
-  <div class="page-h"><div><div class="eyebrow"><span class="live"></span>Арена · новый босс</div><h1>Создать <span class="soft">босса</span></h1><p>Здоровье и сложность рассчитаются сами — по цели, сроку и твоей истории.</p></div>
-    <button class="btn ghost" data-act="nav" data-to="arena">${icon('x', 15)} Отмена</button></div>
+  <div class="page-h"><div><div class="eyebrow"><span class="live"></span>Цели · новый босс</div><h1>Создать <span class="soft">босса</span></h1><p>Здоровье и сложность рассчитаются сами — по цели, сроку и твоей истории.</p></div>
+    <button class="btn ghost" data-act="nav" data-to="arena/battles">${icon('x', 15)} Отмена</button></div>
   <div class="grid g-main">
     <div class="stack">
       <div class="card"><div class="card-h"><h3>${icon('user', 18)} Облик</h3></div>
         <div class="form-grid">
           <label class="field full"><span>Название</span><input class="input" name="name" value="${esc(d.name)}" data-input="bd" placeholder="Например: Страж восьмидесяти" maxlength="40"></label>
-          <label class="field"><span>Раздел</span><select class="input" name="sectionId" data-change="bdc">${activeSections().map(s => `<option value="${s.id}" ${s.id === d.sectionId ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select></label>
+          <label class="field"><span>Раздел</span><select class="input" name="sectionId" data-change="bdc">${visibleSections().map(s => `<option value="${s.id}" ${s.id === d.sectionId ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select></label>
           <div class="field"><span>Цвет</span><div class="picker colors">${COLORS.map(c => `<button type="button" class="${c === d.color ? 'on' : ''}" style="--c:${c}" data-act="bdPick" data-k="color" data-v="${c}"><i></i></button>`).join('')}</div></div>
           <div class="field full"><span>Эмблема</span><div class="picker">${BOSS_ICONS.map(i => `<button type="button" class="${i === d.icon ? 'on' : ''}" data-act="bdPick" data-k="icon" data-v="${i}">${icon(i, 18)}</button>`).join('')}</div></div>
         </div></div>
@@ -194,7 +217,7 @@ function renderBossForm() {
       <div class="card"><div class="card-h"><h3>${icon('swords', 18)} Урон по боссу</h3></div>
         <div class="sub mb">Реальный прогресс к цели снимает до 75% здоровья. Действия ниже — ещё до 25%.</div>
         <div class="list">${BOSS_ACTIONS.map(a => `<div class="li" style="flex-wrap:wrap"><div class="grow" style="min-width:150px"><b>${a.name}</b></div>${segmented('bdRule', HIT_LABELS.map((l, i) => [String(i), l]), String(d.rules[a.id] || 0), 'soft').replace(/data-act="bdRule"/g, `data-act="bdRule" data-k="${a.id}"`)}</div>`).join('')}
-          <div class="li"><div class="grow"><b>Бонус импульса</b><small>+25% к урону при серии от 7 дней</small></div>${switchEl('bdStreak', d.streakBonus)}</div></div></div>
+        </div></div>
       <div class="card"><div class="card-h"><h3>${icon('gift', 18)} Награда</h3></div>
         <div class="field mb"><span>Какие характеристики прокачает победа</span><div class="row wrap">${STATS.map(s => `<button type="button" class="chip" style="${d.stats.includes(s.id) ? 'background:var(--text);color:#0b0b0e;border-color:transparent' : ''}" data-act="bdStat" data-v="${s.id}">${icon(s.icon, 13)} ${s.name}</button>`).join('')}</div></div>
         <label class="field"><span>Новый титул за победу (необязательно)</span><input class="input" name="rewardTitle" value="${esc(d.rewardTitle)}" data-input="bd" placeholder="Например: Покоритель вершин" maxlength="32"></label>
@@ -234,7 +257,6 @@ INPUTS.bdc = el => {
 ACTIONS.bdType = el => { BD.type = el.dataset.v; BD.metric = METRICS[BD.type][0].id; setDraftArg(BD); };
 ACTIONS.bdPick = el => { BD[el.dataset.k] = el.dataset.v; };
 ACTIONS.bdRule = el => { BD.rules[el.dataset.k] = +el.dataset.v; };
-ACTIONS.bdStreak = () => { BD.streakBonus = !BD.streakBonus; };
 ACTIONS.bdStat = el => { const v = el.dataset.v; BD.stats = BD.stats.includes(v) ? BD.stats.filter(x => x !== v) : [...BD.stats, v]; };
 ACTIONS.bdSuggest = el => {
   const a = assessBoss(BD);
@@ -249,7 +271,7 @@ ACTIONS.createBoss = () => {
   const b = {
     id: uid(), name: d.name.trim() || 'Босс: ' + (sectionById(d.sectionId)?.name || ''), icon: d.icon, color: d.color, sectionId: d.sectionId,
     type: d.type, metric: d.metric, arg: d.arg, start: +d.start, target: +d.target, startDate: today(), deadline: d.deadline,
-    rules: { ...d.rules }, streakBonus: d.streakBonus, stats: [...d.stats], tier: a.tier, maxHp: a.hp, phases: a.phases,
+    rules: { ...d.rules }, stats: [...d.stats], tier: a.tier, maxHp: a.hp, phases: a.phases,
     reward: { xp: a.xp, title: d.rewardTitle.trim() || null }, act: 0, regen: 0, hits: 0, phasesHit: [], status: 'active',
   };
   if (b.metric === 'manual') b.manual = b.start;

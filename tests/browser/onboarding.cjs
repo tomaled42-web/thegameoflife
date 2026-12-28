@@ -58,11 +58,11 @@ async function testTour(browser, width, height, reducedMotion, theme) {
   await click('.tour-ring');
   const earned = await check(1);
   assert.equal(earned.count,1);
-  assert.ok(earned.award>0);
+  assert.equal(earned.award,20);
   assert.equal(earned.total-initial.total,earned.award);
   await click('.tour-back'); await check(0);
   await next(); assert.deepEqual(await check(1),earned);
-  for(let i=2;i<9;i++) { await next(); await check(i); }
+  for(let i=2;i<7;i++) { await next(); await check(i); }
   await next();
   await page.locator('form[data-form=onboard]').waitFor();
   assert.deepEqual(await saved(), before);

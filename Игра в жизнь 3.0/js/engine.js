@@ -1,4 +1,4 @@
-/* Игровой движок: опыт, уровни, импульс, щиты, награды, достижения, боссы */
+/* Игровой движок: опыт, уровни, награды, достижения, боссы */
 'use strict';
 
 const FX = [];               // очередь эффектов для интерфейса
@@ -24,74 +24,25 @@ function nextTitle(L) { const n = TITLES.find(([l]) => l > L); return n ? { leve
 const statLevel = xp => Math.floor(Math.sqrt((xp || 0) / 40)) + 1;
 function statProgress(xp) { const L = statLevel(xp); const a = 40 * (L - 1) ** 2, b = 40 * L ** 2; return (xp - a) / (b - a); }
 
-/* ================= Дни и импульс ================= */
+/* ================= Дни ================= */
 function dayRec(d = today()) { return S.days[d] || (S.days[d] = { acts: 0 }); }
 const ACT_KINDS = ['quest', 'tracker', 'challenge'];
 
-function streakEnding(d) {
-  const c = S.momentum.cover; let n = 0;
-  while (c[d]) { if (c[d] !== 'rest') n++; d = addDays(d, -1); }
-  return n;
-}
-function momentumStreak() {
-  if (!S || !S.momentum) return 0;
-  const t = today();
-  return S.momentum.cover[t] ? streakEnding(t) : streakEnding(addDays(t, -1));
-}
-function multiplierFor(streak) { return streak >= 100 ? 2 : streak >= 30 ? 1.5 : streak >= 7 ? 1.2 : 1; }
-function nextMultiplier(streak) {
-  for (const [d, m] of [[7, 1.2], [30, 1.5], [100, 2]]) if (streak < d) return { days: d, mult: m, left: d - streak };
-  return null;
-}
-const MOMENTUM_TIERS = [
-  { min: 0, name: 'Спит', lvl: 0 }, { min: 1, name: 'Искра', lvl: 1 }, { min: 7, name: 'Пламя', lvl: 2 },
-  { min: 30, name: 'Пожар', lvl: 3 }, { min: 100, name: 'Звезда', lvl: 4 }, { min: 365, name: 'Солнце', lvl: 5 },
-];
-function momentumTier(n) { let t = MOMENTUM_TIERS[0]; for (const x of MOMENTUM_TIERS) if (n >= x.min) t = x; return t; }
-function nextMomentumTier(n) { return MOMENTUM_TIERS.find(t => t.min > n) || null; }
-const restoreNeed = () => 2 * Math.max(2, S.settings.minTasks || 1);
-function comebackActive() { return S.comeback && today() <= S.comeback.until; }
-function xpMultiplier() {
-  const m = multiplierFor(momentumStreak());
-  return comebackActive() ? Math.max(m, 1.5) : m;
-}
 function lastActiveDay(exclude = null) {
   let best = null;
   for (const [d, r] of Object.entries(S.days)) if (r.acts > 0 && d !== exclude && (!best || d > best)) best = d;
   return best;
 }
 
-/* Проверка пропущенных дней — вызывается при открытии и смене даты */
+/* Обновление дня — вызывается при открытии и смене даты */
 function rollover() {
-  const t = today(), y = addDays(t, -1), m = S.momentum;
+  const t = today();
   const newDay = S.lastOpen && S.lastOpen !== t;
-  if (!m.checked) m.checked = addDays(S.createdAt, -1);
-  for (let d = addDays(m.checked, 1); d <= y; d = addDays(d, 1)) {
-    if (m.cover[d]) continue;
-    const prev = streakEnding(addDays(d, -1));
-    if (prev > 0 && m.shields > 0) {
-      m.cover[d] = 'shield'; m.shields--;
-      pushFx({ type: 'toast', icon: 'shield', title: 'Щит сохранил импульс', text: `Пропуск ${fmtDay(d)} прикрыт. Серия ${prev} ${pDays(prev)} цела.` });
-    } else if (prev > 0) {
-      m.broken = { day: d, prev };
-    }
-  }
-  if (m.checked < y) m.checked = y;
-  if (m.broken && addDays(m.broken.day, 1) < t) m.broken = null;
-
-  // возвращение после перерыва
-  const last = lastActiveDay();
-  const restDays = last ? Object.keys(m.cover).filter(d => d > last && d < t && m.cover[d] === 'rest').length : 0;
-  if (last && diffDays(last, t) - restDays >= 4 && !(S.comeback && S.comeback.start >= last)) {
-    S.comeback = { start: t, until: addDays(t, 2), gap: diffDays(last, t) - restDays - 1, shown: false };
-    if (m.broken) m.broken = null;
-  }
-
   // ежедневный бонус за вход
   const r = dayRec(t);
   if (!r.login) {
     r.login = true;
-    emit({ k: 'bonus', xp: 10, note: 'Бонус за вход', noMult: true });
+    emit({ k: 'bonus', xp: 10, note: 'Бонус за вход' });
     pushFx({ type: 'toast', icon: 'gift', title: 'Ежедневный бонус', text: '+10 XP за то, что заглянул. Хорошего дня.' });
   }
 
@@ -99,9 +50,8 @@ function rollover() {
   for (const b of visibleBosses()) {
     if (b.status !== 'active' || b.regenDay === t) continue;
     const since = b.lastHit || b.startDate;
-    const rests = Object.keys(m.cover).filter(d => d >= since && d < t && m.cover[d] === 'rest').length;
-    const idle = diffDays(since, t) - rests;
-    if (idle >= 3 && m.cover[y] !== 'rest') b.regen = Math.min(b.maxHp * 0.15, (b.regen || 0) + b.maxHp * 0.015 * Math.min(idle - 2, b.regenDay ? diffDays(b.regenDay, t) : 1));
+    const idle = diffDays(since, t);
+    if (idle >= 3) b.regen = Math.min(b.maxHp * 0.15, (b.regen || 0) + b.maxHp * 0.015 * Math.min(idle - 2, b.regenDay ? diffDays(b.regenDay, t) : 1));
     b.regenDay = t;
   }
   S.lastOpen = t;
@@ -112,10 +62,9 @@ function rollover() {
 }
 
 /* ================= События и опыт ================= */
-function emit({ k, q = null, s = null, xp = 0, stat = null, note = '', tags = [], noMult = false, d = today(), extra = {} }) {
+function emit({ k, q = null, s = null, xp = 0, stat = null, note = '', tags = [], d = today(), extra = {} }) {
   const sec = s ? S.sections.find(x => x.id === s) : null;
-  const mult = noMult || !ACT_KINDS.includes(k) ? 1 : xpMultiplier();
-  const amount = Math.round(xp * mult);
+  const amount = Math.round(xp);
   const ev = { id: uid(), d, t: Date.now(), k, q, s, xp: amount, stat: stat || (sec && sec.stat) || null, note, ...extra };
   const before = levelInfo().level;
   S.events.push(ev);
@@ -127,10 +76,9 @@ function emit({ k, q = null, s = null, xp = 0, stat = null, note = '', tags = []
     const r = dayRec(d);
     r.acts = (r.acts || 0) + 1;
     if (r.acts === 1) onFirstActivity();
-    checkRestore();
     bossesOnAction(ev, tags);
   }
-  if (amount > 0 && k !== 'bonus') pushFx({ type: 'xp', amount, mult });
+  if (amount > 0 && k !== 'bonus') pushFx({ type: 'xp', amount });
   const after = levelInfo().level;
   if (after > before) pushFx({ type: 'levelup', level: after, title: titleForLevel(after), newTitle: titleForLevel(after) !== titleForLevel(before) });
   return ev;
@@ -146,8 +94,6 @@ function removeEvent(ev) {
     const r = S.days[ev.d];
     r.acts = Math.max(0, (r.acts || 0) - 1);
     if (r.acts === 0 && ev.d === today()) {
-      if (r.light) S.momentum.cover[ev.d] = 'rest';
-      else if (S.momentum.cover[ev.d] === 'active') delete S.momentum.cover[ev.d];
       const fb = S.events.find(e => e.d === ev.d && e.note === 'Первое задание дня');
       if (fb) removeEvent(fb);
       r.first = false;
@@ -160,34 +106,10 @@ function removeEvent(ev) {
 }
 
 function onFirstActivity() {
-  const t = today(), m = S.momentum, r = dayRec(t);
-  const before = momentumStreak();
-  m.cover[t] = 'active';
-  const streak = momentumStreak();
-  m.best = Math.max(m.best || 0, streak);
+  const r = dayRec();
   if (!r.first) {
     r.first = true;
-    emit({ k: 'bonus', xp: 15, note: 'Первое задание дня', noMult: true });
-  }
-  // щит за каждую полную неделю без пропусков
-  let run = 0, d = t;
-  while (m.cover[d] === 'active') { run++; d = addDays(d, -1); }
-  if (run > 0 && run % 7 === 0 && m.lastShield !== t && m.shields < S.settings.maxShields) {
-    m.shields++; m.lastShield = t;
-    pushFx({ type: 'toast', icon: 'shield', title: 'Новый щит', text: `Неделя без пропусков. Щитов: ${m.shields} из ${S.settings.maxShields}.` });
-  }
-  if (streak > before) pushFx({ type: 'momentum', streak, tierUp: momentumTier(streak).lvl > momentumTier(before).lvl });
-}
-
-function checkRestore() {
-  const m = S.momentum, t = today();
-  if (!m.broken || addDays(m.broken.day, 1) !== t) return;
-  if (dayRec(t).acts >= restoreNeed()) {
-    m.cover[m.broken.day] = 'restored';
-    const streak = momentumStreak();
-    m.best = Math.max(m.best, streak);
-    m.broken = null;
-    pushFx({ type: 'toast', icon: 'flame', title: 'Импульс восстановлен', text: `Серия снова ${streak} ${pDays(streak)}. Отличная работа.` });
+    emit({ k: 'bonus', xp: 15, note: 'Первое задание дня' });
   }
 }
 
@@ -202,7 +124,11 @@ function xpIndex() {
   const day = {}, sec = {}, stat = {};
   for (const e of S.events) {
     day[e.d] = (day[e.d] || 0) + e.xp;
-    if (e.s) { const m = sec[e.s] || (sec[e.s] = {}); m[e.d] = (m[e.d] || 0) + e.xp; }
+    if (e.s) {
+      const id = e.s === 'gratitude' ? 'journal' : e.s;
+      const m = sec[id] || (sec[id] = {});
+      m[e.d] = (m[e.d] || 0) + e.xp;
+    }
     if (e.stat) { const m = stat[e.stat] || (stat[e.stat] = {}); m[e.d] = (m[e.d] || 0) + e.xp; }
   }
   _xpIdxKey = key;
@@ -225,7 +151,7 @@ function questIndex() {
   return _qIndex;
 }
 // Сохранённые данные выключенного раздела остаются в S.
-const allowed = s => s.id !== 'debts' && s.type !== 'debts';
+const allowed = s => s.id !== 'debts' && s.type !== 'debts' && s.type !== 'gratitude';
 function visibleSections() { return S.sections.filter(s => !s.hidden && !s.archived && allowed(s)).sort((a, b) => a.order - b.order); }
 function activeSections() { return S.sections.filter(s => !s.archived && allowed(s)).sort((a, b) => a.order - b.order); }
 function sectionById(id) { return S.sections.find(s => s.id === id); }
@@ -233,7 +159,7 @@ function hiddenDebtSection(id) {
   return id === 'debts' || sectionById(id)?.type === 'debts';
 }
 function visibleBosses() {
-  return S.bosses.filter(b => !hiddenDebtSection(b.sectionId) &&
+  return S.bosses.filter(b => (b.metric !== 'momentum' || b.status === 'won') && !hiddenDebtSection(b.sectionId) &&
     (b.metric !== 'quest_streak' || !hiddenDebtSection(S.quests.find(q => q.id === b.arg)?.sectionId)));
 }
 function questsOf(sectionId, kind) { return S.quests.filter(x => x.sectionId === sectionId && !x.archived && (!kind || x.kind === kind)); }
@@ -272,10 +198,10 @@ function completeQuest(qq, { auto = false } = {}) {
   const st = questStatus(qq);
   if (st.done) return null;
   const xp = qq.kind !== 'goal' && qq.target > 1 ? Math.round(qq.xp / qq.target) : qq.xp;
-  const ev = emit({ k: 'quest', q: qq.id, s: qq.sectionId, stat: qq.campaign ? qq.stat : null, xp, note: qq.title, tags: ['task'] });
+  const ev = emit({ k: 'quest', q: qq.id, s: qq.sectionId, xp, note: qq.title, tags: ['task'], extra: qq.kind === 'goal' ? { goal:true } : {} });
   if (qq.kind === 'weekly' && questStatus(qq).done) pushFx({ type: 'toast', icon: 'check', title: 'Недельная цель выполнена', text: qq.title });
   if (qq.kind === 'goal') pushFx({ type: 'toast', icon: 'trophy', title: 'Большая цель достигнута', text: qq.title });
-  if (!auto) maybeRandomReward(ev, qq);
+  if (!auto) maybeRandomReward();
   checkPerfect();
   afterChange();
   return ev;
@@ -309,7 +235,7 @@ function toggleQuest(id) {
 function autoQuest(key, sectionId) {
   for (const qq of S.quests.filter(x => x.auto === key && !x.archived && (!sectionId || x.sectionId === sectionId))) {
     const sec = sectionById(qq.sectionId);
-    if (sec && !sec.archived && allowed(sec)) completeQuest(qq, { auto: true });
+    if (sec && !sec.hidden && !sec.archived && allowed(sec)) completeQuest(qq, { auto: true });
   }
 }
 function tracker(sectionId, xp, note, tags = [], extra = {}) {
@@ -323,7 +249,7 @@ function checkPerfect(undo = false) {
   const all = dq.length > 0 && dq.every(x => questStatus(x).done);
   if (all && !r.perfect) {
     r.perfect = true;
-    emit({ k: 'bonus', xp: 50, note: 'Идеальный день', noMult: true });
+    emit({ k: 'bonus', xp: 50, note: 'Идеальный день' });
     bossesOnAction({ s: null, k: 'perfect' }, ['perfect']);
     pushFx({ type: 'perfect' });
   } else if (!all && r.perfect && undo) {
@@ -342,68 +268,15 @@ const RARE_BADGES = [
   { id: 'drop', name: 'Роса', icon: 'droplet' }, { id: 'star', name: 'Падающая звезда', icon: 'star' },
   { id: 'flag', name: 'Знаменосец', icon: 'flag' }, { id: 'hour', name: 'Хранитель времени', icon: 'hourglass' },
 ];
-function maybeRandomReward(ev, qq) {
+function maybeRandomReward() {
   const r = dayRec();
-  if ((r.rewards || 0) >= 2 || Math.random() > 0.11) return;
-  r.rewards = (r.rewards || 0) + 1;
-  let kind = Math.random();
+  if ((r.rewards || 0) >= 2 || Math.random() > 0.022) return;
   const missing = RARE_BADGES.filter(b => !S.badges.some(x => x.id === b.id));
-  if (kind > 0.8 && missing.length) {
-    const b = missing[Math.floor(Math.random() * missing.length)];
-    S.badges.push({ id: b.id, d: today() });
-    pushFx({ type: 'gift', kind: 'badge', badge: b });
-  } else if (kind > 0.55 && S.momentum.shields < S.settings.maxShields) {
-    S.momentum.shields++;
-    pushFx({ type: 'gift', kind: 'shield' });
-  } else {
-    ev.reward = true;
-    emit({ k: 'bonus', xp: ev.xp, note: 'Двойной опыт', noMult: true, stat: ev.stat, extra: { rewardOf: ev.id } });
-    pushFx({ type: 'gift', kind: 'double', amount: ev.xp, title: qq.title });
-  }
-}
-
-/* ================= Испытание дня ================= */
-const CHALLENGES = {
-  weight: ['Пройди на 2 000 шагов больше обычного', 'Выпей лишний стакан воды до обеда', 'Обойдись сегодня без сладкого', 'Поднимайся по лестнице вместо лифта'],
-  workout: ['Потренируйся на 10 минут дольше обычного', 'Сделай 30 отжиманий в течение дня', 'Растяжка 10 минут после тренировки', 'Попробуй вид активности, которого давно не было', 'Пройди пешком 30 минут вместо транспорта'],
-  reading: ['Прочитай на 10 страниц больше обычного', 'Почитай 15 минут без телефона рядом', 'Выпиши одну мысль из книги'],
-  meditation: ['Медитируй на 5 минут дольше обычного', 'Сделай 10 осознанных вдохов перед сном', 'Пройдись 10 минут без наушников'],
-  abstinence: ['Проведи час без телефона', 'Замени один импульсивный порыв прогулкой'],
-  journal: ['Опиши один момент дня в деталях', 'Запиши, чему ты сегодня научился'],
-  gratitude: ['Запиши пять благодарностей вместо трёх', 'Поблагодари кого-нибудь лично'],
-  content: [
-    'Придумай 3 варианта начала (хука) и выбери сильнейший',
-    'Подготовь 2 публикации в запас сверх нормы',
-    'Посмотри 10 работ в своей нише и выпиши 3 приёма',
-    'Ответь лично каждому, кто написал тебе',
-    'Покажи закулисье: как создаётся твой контент',
-    'Спроси аудиторию, что ей интересно увидеть дальше',
-    'Перепиши описание лучшей публикации — сделай его сильнее',
-    'Попробуй формат, которого у тебя ещё не было',
-  ],
-  custom: ['Сделай одно дело, которое давно откладывал', 'Выдели 25 минут полной концентрации'],
-};
-function todayChallenge() {
-  const types = [...new Set(visibleSections().map(s => s.type))];
-  const pool = [];
-  for (const t of types) for (const text of CHALLENGES[t] || CHALLENGES.custom) pool.push({ text, type: t });
-  if (!pool.length) for (const text of CHALLENGES.custom) pool.push({ text, type: 'custom' });
-  const c = pool[hashStr(today() + 'ch') % pool.length];
-  const sec = visibleSections().find(s => s.type === c.type);
-  return { ...c, xp: 40, sectionId: sec ? sec.id : null, done: !!dayRec().challenge };
-}
-function toggleChallenge() {
-  const r = dayRec(), c = todayChallenge();
-  if (r.challenge) {
-    const ev = S.events.find(e => e.d === today() && e.k === 'challenge');
-    if (ev) removeEvent(ev);
-    r.challenge = false;
-  } else {
-    r.challenge = true;
-    emit({ k: 'challenge', s: c.sectionId, xp: c.xp, note: 'Испытание: ' + c.text, tags: ['challenge', 'task'] });
-    pushFx({ type: 'toast', icon: 'zap', title: 'Испытание дня пройдено', text: c.text });
-  }
-  afterChange();
+  if (!missing.length) return;
+  r.rewards = (r.rewards || 0) + 1;
+  const badge = missing[Math.floor(Math.random() * missing.length)];
+  S.badges.push({ id: badge.id, d: today() });
+  pushFx({ type: 'gift', kind: 'badge', badge });
 }
 
 /* ================= Неделя ================= */
@@ -439,7 +312,7 @@ function recordNutrition(maintenance, plan, intake) {
   const d = today(), entry = S.events.find(e => e.k === 'nutrition' && e.d === d);
   const values = { maintenance, plan, intake };
   if (!entry) {
-    const event = emit({ k: 'nutrition', s: 'weight', d, xp: score.xp, noMult: true,
+    const event = emit({ k: 'nutrition', s: 'weight', d, xp: score.xp,
       note: 'Питание за день', extra: values });
     afterChange();
     return event;
@@ -458,55 +331,8 @@ function updateDailyXp(entry, xp) {
   if (entry.stat) S.statXp[entry.stat] += delta;
   eventsVersion++;
   const level = levelInfo().level;
-  if (delta > 0) pushFx({ type: 'xp', amount: delta, mult: 1 });
+  if (delta > 0) pushFx({ type: 'xp', amount: delta });
   if (level > before) pushFx({ type: 'levelup', level, title: titleForLevel(level), newTitle: titleForLevel(level) !== titleForLevel(before) });
-}
-
-/* Отжимания: один итог в сутки. Только выполнение цели даёт запись в журнале. */
-function pushupScore(reps, goal) {
-  if (!Number.isSafeInteger(reps) || reps < 0 || !Number.isSafeInteger(goal) || goal < 1) return null;
-  const done = reps >= goal;
-  const xp = done ? 40 : reps ? clamp(Math.round(40 * reps / goal), 1, 39) : 0;
-  return { done, xp };
-}
-
-function pushupToday() {
-  const d = today();
-  return S.events.find(e => e.k === 'pushups' && e.d === d);
-}
-function pushupGoal() { return S.workouts.pushupGoal || 150; }
-
-function recordPushups(reps, goal) {
-  const score = pushupScore(reps, goal);
-  if (!score) return null;
-  const d = today();
-  let entry = pushupToday();
-  const wasDone = !!entry && entry.reps >= entry.goal;
-  S.workouts.pushupGoal = goal;
-  if (entry && !reps) removeEvent(entry);
-  else if (entry) {
-    Object.assign(entry, { reps, goal });
-    updateDailyXp(entry, score.xp);
-  } else if (reps) {
-    entry = emit({ k: 'pushups', s: 'workout', xp: score.xp, noMult: true,
-      note: 'Отжимания', extra: { reps, goal } });
-  }
-  if (score.done && !wasDone) {
-    S.workouts.list.push({ id: uid(), d, t: Date.now(), type: 'strength', pushupId: entry.id, reps });
-    const weekly = S.quests.find(q => q.auto === 'workout' && q.kind === 'weekly' && !q.archived && !questStatus(q).done);
-    // Весь XP уже в дневном итоге. Связанная отметка нужна для недельного квеста и Импульса.
-    emit({ k: weekly ? 'quest' : 'tracker', q: weekly?.id, s: 'workout', xp: 0,
-      note: 'Отжимания · цель дня', tags: ['workout'], extra: { pushupId: entry.id } });
-  } else if (wasDone && !score.done) {
-    S.workouts.list = S.workouts.list.filter(w => w.pushupId !== entry.id);
-    const credit = S.events.find(e => e.pushupId === entry.id);
-    if (credit) removeEvent(credit);
-  } else if (score.done) {
-    const workout = S.workouts.list.find(w => w.pushupId === entry.id);
-    if (workout) workout.reps = reps;
-  }
-  afterChange();
-  return { ...score, credited: score.done && !wasDone, revoked: wasDone && !score.done };
 }
 
 /* ================= Воля ================= */
@@ -560,7 +386,7 @@ function recordWillWin(category, difficulty, comment = '') {
   const wins = willWins(), day = today();
   const remaining = Math.max(0, WILL_LIMIT - willToday(wins, day).xp);
   const xp = Math.min(remaining, WILL_DIFFICULTIES[difficulty].xp);
-  const win = emit({ k: 'will', stat: 'will', d: day, xp, noMult: true,
+  const win = emit({ k: 'will', stat: 'will', d: day, xp,
     extra: { category, difficulty, comment: comment.trim().slice(0, 500) } });
   win.time = new Date(win.t).toTimeString().slice(0, 5);
   wins.push(win);
@@ -614,10 +440,6 @@ const ACHIEVEMENTS = [
   { id: 'first', name: 'Первый шаг', desc: 'Выполни первое задание', icon: 'sparkle', test: () => countEvents(e => e.k === 'quest') >= 1 },
   { id: 'tasks100', name: 'Сотня', desc: '100 выполненных заданий', icon: 'check', test: () => countEvents(e => e.k === 'quest') >= 100 },
   { id: 'tasks1000', name: 'Тысяча шагов', desc: '1000 выполненных заданий', icon: 'mountain', test: () => countEvents(e => e.k === 'quest') >= 1000 },
-  { id: 'streak7', name: 'Неделя огня', desc: 'Импульс 7 дней', icon: 'flame', test: () => S.momentum.best >= 7 },
-  { id: 'streak30', name: 'Месяц силы', desc: 'Импульс 30 дней', icon: 'flame', test: () => S.momentum.best >= 30 },
-  { id: 'streak100', name: 'Сотня дней', desc: 'Импульс 100 дней', icon: 'star', test: () => S.momentum.best >= 100 },
-  { id: 'streak365', name: 'Год без остановки', desc: 'Импульс 365 дней', icon: 'sun', test: () => S.momentum.best >= 365 },
   { id: 'perfect1', name: 'Идеальный день', desc: 'Выполни все ежедневные задания', icon: 'sparkle', test: () => Object.values(S.days).filter(d => d.perfect).length >= 1 },
   { id: 'perfect10', name: 'Безупречность', desc: '10 идеальных дней', icon: 'crown', test: () => Object.values(S.days).filter(d => d.perfect).length >= 10 },
   { id: 'perfect50', name: 'Перфекционист', desc: '50 идеальных дней', icon: 'crown', test: () => Object.values(S.days).filter(d => d.perfect).length >= 50 },
@@ -657,11 +479,8 @@ const ACHIEVEMENTS = [
   { id: 'accs30', name: 'Месяц в эфире', desc: 'Все площадки 30 дней подряд', icon: 'shield', test: () => allAccountsStreak() >= 30 },
   { id: 'stock3', name: 'Запас на три дня', desc: 'Готовый контент на три дня вперёд', icon: 'image', test: () => contentTarget() > 0 && S.content.stock >= contentTarget() * 3 },
   { id: 'fol1000', name: 'Тысяча', desc: '1000 подписчиков', icon: 'user', test: () => (followersTotal() || 0) >= 1000 },
-  { id: 'challenge10', name: 'Смельчак', desc: 'Пройди 10 испытаний дня', icon: 'zap', test: () => countEvents(e => e.k === 'challenge') >= 10 },
-  { id: 'comeback', name: 'Возвращение', desc: 'Вернись после перерыва', icon: 'refresh', test: () => S.comeback && Object.keys(S.days).some(d => d >= S.comeback.start && S.days[d].acts > 0) },
   { id: 'lucky', name: 'Везунчик', desc: 'Получи редкий значок', icon: 'gift', test: () => S.badges.length >= 1 },
   { id: 'collector', name: 'Коллекционер', desc: 'Собери 6 редких значков', icon: 'gift', test: () => S.badges.length >= 6 },
-  { id: 'shields', name: 'Броня', desc: 'Держи максимум щитов', icon: 'shield', test: () => S.momentum.shields >= S.settings.maxShields },
 ];
 function checkAchievements(silent = false) {
   for (const a of ACHIEVEMENTS) {
@@ -669,7 +488,7 @@ function checkAchievements(silent = false) {
     let ok = false; try { ok = a.test(); } catch (e) { ok = false; }
     if (ok) {
       S.achievements[a.id] = today();
-      emit({ k: 'achv', xp: 30, note: 'Достижение: ' + a.name, noMult: true, extra: { achievementId: a.id } });
+      emit({ k: 'achv', xp: 30, note: 'Достижение: ' + a.name, extra: { achievementId: a.id } });
       pushFx({ type: 'achievement', a });
     }
   }
@@ -781,7 +600,6 @@ const METRICS = {
     { id: 'abst', name: 'Счётчик воздержания', unit: 'дн.', arg: true },
     { id: 'journal_streak', name: 'Дневник подряд', unit: 'дн.' },
     { id: 'gratitude_streak', name: 'Благодарность подряд', unit: 'дн.' },
-    { id: 'momentum', name: 'Импульс', unit: 'дн.' },
     { id: 'quest_streak', name: 'Серия задания', unit: 'дн.', arg: true },
     { id: 'manual', name: 'Свой счётчик дней (вручную)', unit: 'дн.' },
   ],
@@ -791,7 +609,7 @@ const BOSS_ACTIONS = [
   { id: 'workout', name: 'Тренировка' }, { id: 'pr', name: 'Личный рекорд' },
   { id: 'reading', name: 'Запись чтения' }, { id: 'meditation', name: 'Сессия медитации' },
   { id: 'publish', name: 'Публикация' }, { id: 'content', name: 'Контент в запас' },
-  { id: 'journal', name: 'Запись дневника' },{ id: 'perfect', name: 'Идеальный день' }, { id: 'challenge', name: 'Испытание дня' },
+  { id: 'journal', name: 'Запись дневника' },{ id: 'perfect', name: 'Идеальный день' },
 ];
 const HIT_LABELS = ['Нет', 'Удар', 'Сильный', 'Крит'];
 const HIT_MULT = [0, 1, 2, 4];
@@ -814,7 +632,6 @@ function metricValue(b) {
     case 'abst': { const c = S.abstinence.counters.find(x => x.id === b.arg); return c ? abstDays(c) : 0; }
     case 'journal_streak': return journalStreak(S.journal);
     case 'gratitude_streak': return journalStreak(S.gratitude);
-    case 'momentum': return momentumStreak();
     case 'quest_streak': { const qq = S.quests.find(x => x.id === b.arg); return qq ? questStatus(qq).streak : 0; }
     default: return b.manual ?? b.start;
   }
@@ -827,7 +644,6 @@ function metricStartValue(type, metric, arg) {
     case 'abst': { const c = S.abstinence.counters.find(x => x.id === arg); return c ? abstDays(c) : 0; }
     case 'journal_streak': return journalStreak(S.journal);
     case 'gratitude_streak': return journalStreak(S.gratitude);
-    case 'momentum': return momentumStreak();
     case 'quest_streak': { const qq = S.quests.find(x => x.id === arg); return qq ? questStatus(qq).streak : 0; }
     default: return 0;
   }
@@ -944,7 +760,6 @@ function bossState(b) {
 }
 
 function bossesOnAction(ev, tags) {
-  const streak = momentumStreak();
   for (const b of visibleBosses()) {
     if (b.status !== 'active') continue;
     let units = 0;
@@ -956,7 +771,7 @@ function bossesOnAction(ev, tags) {
       if (hit) units += HIT_MULT[lvl];
     }
     if (!units) continue;
-    let dmg = units * b.maxHp * 0.01 * (b.streakBonus && streak >= 7 ? 1.25 : 1);
+    let dmg = units * b.maxHp * 0.01;
     dmg = Math.round(dmg);
     const crit = tags.includes('pr') && b.rules.pr >= 3;
     if (b.regen > 0) { const r = Math.min(b.regen, dmg); b.regen -= r; }
@@ -975,7 +790,7 @@ function checkBosses() {
       if (st.pct * 100 <= th && !(b.phasesHit || []).includes(th)) {
         (b.phasesHit ||= []).push(th);
         const bonus = Math.round(b.reward.xp * 0.05);
-        emit({ k: 'boss', xp: bonus, note: `${b.name}: фаза ${4 - th / 25 + 1}`, noMult: true });
+        emit({ k: 'boss', xp: bonus, note: `${b.name}: фаза ${4 - th / 25 + 1}` });
         pushFx({ type: 'toast', icon: 'swords', title: `${b.name}: новая фаза`, text: `Здоровье ниже ${th}%. Бонус +${bonus} XP.` });
       }
     }
@@ -984,7 +799,7 @@ function checkBosses() {
 }
 function winBoss(b, st) {
   b.status = 'won'; b.wonAt = today(); b.final = st.cur;
-  emit({ k: 'boss', xp: b.reward.xp, note: 'Победа: ' + b.name, noMult: true });
+  emit({ k: 'boss', xp: b.reward.xp, note: 'Победа: ' + b.name });
   const stats = b.stats && b.stats.length ? b.stats : [sectionById(b.sectionId)?.stat].filter(Boolean);
   for (const s of stats) S.statXp[s] = (S.statXp[s] || 0) + Math.round(b.reward.xp / stats.length / 2);
   if (b.reward.title) S.titles.includes(b.reward.title) || S.titles.push(b.reward.title);
@@ -993,7 +808,6 @@ function winBoss(b, st) {
 
 /* после любого изменения */
 function afterChange() {
-  if (S.journey) updateCampaign();
   checkBosses();
   checkAchievements();
   saveState();

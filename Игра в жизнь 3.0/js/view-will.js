@@ -9,21 +9,12 @@ const WILL_PHRASES = [
   'Характер формируется в такие моменты',
 ];
 
-function willCard() {
-  const { count, xp } = willToday();
-  return `<section class="card tight glow will-card mb" aria-label="Воля">
-    <button class="will-summary" data-act="nav" data-to="stats/will" aria-label="Статистика воли">
-      <span class="ico-box tint" style="--ic:var(--accent)">${icon('shield', 23)}</span>
-      <span class="will-caption"><b>Воля ${icon('chevR', 14)}</b><span>Сегодня · ${willCount(count)}</span></span>
-      <span class="will-progress"><b>${xp} <span>/ ${WILL_LIMIT} XP</span></b>
-        ${bar(xp / WILL_LIMIT, 'will-today', { cls: 'thin', color: 'var(--accent)' })}</span>
-    </button>
-    <div class="row will-actions">
-      <button class="btn accent" data-act="willOpen">${icon('plus', 17)} Победил импульс</button>
-      ${count ? `<button class="icon-btn" data-act="willUndo" title="Отменить последнюю победу" aria-label="Отменить последнюю победу">${icon('undo', 17)}</button>` : ''}
-    </div>
-  </section>`;
-}
+ACTIONS.hideWill = () => {
+  S.settings.showWill = false;
+  saveState();
+  go('sections');
+  return false;
+};
 
 function willOption(group, id, label, content) {
   return `<label class="will-choice">
@@ -117,9 +108,11 @@ function renderWillStats() {
       <span>${fmtNum(n)}</span>${bar(n / wins.length, 'will-cat-' + id, { cls: 'thin', color: 'var(--accent)' })}</div>`;
   });
   return `<div class="page-h">
-    <div><button class="eyebrow" data-act="nav" data-to="stats">${icon('chevL', 14)} Статистика</button>
+    <div><button class="eyebrow" data-act="nav" data-to="sections">${icon('chevL', 14)} Разделы</button>
       <h1>Воля</h1><p>За все победы · ${fmtNum(sum(wins, e => e.xp))} XP</p></div>
-    <button class="btn accent" data-act="willOpen">${icon('plus', 17)} Победил импульс</button>
+    <div class="row wrap">
+      ${S.settings.showWill ? '<button class="btn sm" data-act="hideWill">Скрыть</button>' : ''}
+      <button class="btn accent" data-act="willOpen">${icon('plus', 17)} Победил импульс</button></div>
   </div>
   <div class="grid g4 keep">${counts.map(([label, count]) => `<div class="card tight">
     <div class="label">${label}</div><div class="num num-m mt">${fmtNum(count)}</div></div>`).join('')}</div>

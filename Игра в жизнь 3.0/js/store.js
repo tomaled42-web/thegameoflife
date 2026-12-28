@@ -16,9 +16,15 @@ const statName = id => (STATS.find(s => s.id === id) || {}).name || id;
 
 const SECTION_TYPES = {
   weight: 'Снижение веса', workout: 'Тренировки', reading: 'Чтение', meditation: 'Медитация',
-  abstinence: 'Воздержание', journal: 'Дневник', gratitude: 'Благодарность', content: 'Контент и бренд', custom: 'Свой раздел',
+  abstinence: 'Воздержание', journal: 'Дневник', content: 'Контент и бренд', custom: 'Свой раздел',
 };
 
+const EXTRA_TEMPLATES = {
+  meditation: 'Таймер и журнал практик',
+  abstinence: 'Счётчики и личные рубежи',
+  content: 'Публикации, запас идей и аудитория',
+};
+const isExtra = s => Object.hasOwn(EXTRA_TEMPLATES, s.type);
 const CONTENT_SECTION = { id: 'content', type: 'content', name: 'Контент и бренд', icon: 'video', color: '#c8dca0', stat: 'influence' };
 /* Общие задания для любого автора: регулярность, запас контента, обратная связь, рост через эксперименты */
 const contentQuests = () => [
@@ -45,10 +51,9 @@ function defaultState() {
     { id: 'meditation', type: 'meditation', name: 'Медитация', icon: 'lotus', color: '#b7a6f2', stat: 'spirit' },
     { id: 'abstinence', type: 'abstinence', name: 'Воздержание', icon: 'ban', color: '#f0c890', stat: 'will' },
     { id: 'journal', type: 'journal', name: 'Дневник', icon: 'pen', color: '#d7a8d0', stat: 'spirit' },
-    { id: 'gratitude', type: 'gratitude', name: 'Благодарность', icon: 'heart', color: '#e88fa8', stat: 'spirit' },
     { ...CONTENT_SECTION },
   ];
-  sections.forEach((s, i) => { s.order = i; s.hidden = false; });
+  sections.forEach((s, i) => { s.order = i; s.hidden = isExtra(s); });
   const quests = [
     q('weight', 'Шаги: 8 000', 'daily', 20, { icon: 'foot' }),
     q('weight', 'Вода: 2 литра', 'daily', 15, { icon: 'droplet' }),
@@ -59,7 +64,7 @@ function defaultState() {
     q('meditation', 'Медитация 10 минут', 'daily', 20, { auto: 'meditation', icon: 'lotus' }),
     q('abstinence', 'Держусь сегодня', 'daily', 15, { auto: 'abst', icon: 'shield' }),
     q('journal', 'Запись в дневник', 'daily', 15, { auto: 'journal', icon: 'pen' }),
-    q('gratitude', 'Три благодарности', 'daily', 15, { auto: 'gratitude', icon: 'heart' }),
+    q('journal', 'Три благодарности', 'daily', 15, { auto: 'gratitude', icon: 'heart' }),
     ...contentQuests(),
   ];
   return {
@@ -71,8 +76,6 @@ function defaultState() {
     sections, quests,
     events: [],          // {id, d, t, k, q, s, xp, stat, note}
     days: {},            // date -> {acts, login, first, perfect, challenge}
-    momentum: { cover: {}, best: 0, shields: 1, checked: null, broken: null, lastShield: null },
-    comeback: null,
     weight: { start: null, goal: null, step: 5, entries: [], measures: [], milestones: [] },
     workouts: { list: [], prs: {}, weeklyGoal: 4 },
     reading: { books: [], log: [], yearGoal: 12 },
@@ -87,10 +90,10 @@ function defaultState() {
     titles: [],
     settings: {
       reminders: { enabled: false, time: '20:00', days: [1, 2, 3, 4, 5, 6, 0], second: false, secondTime: '22:00' },
-      minTasks: 1, maxShields: 3, sound: true,
+      sound: true, showWill: false,
     },
     lastOpen: null,
-    migrations: ['content', 'content2', 'content3', 'workout2', 'weighDaily'],
+    migrations: ['content', 'content2', 'content3', 'workout2', 'weighDaily', 'simpleSections'],
   };
 }
 
@@ -130,7 +133,6 @@ function migrate(s) {
   if (!Array.isArray(s.migrations)) s.migrations = [];
   for (const k of Object.keys(d)) if (s[k] === undefined) s[k] = d[k];
   s.settings = { ...d.settings, ...s.settings, reminders: { ...d.settings.reminders, ...(s.settings || {}).reminders } };
-  s.momentum = { ...d.momentum, ...s.momentum };
   for (const st of STATS) if (s.statXp[st.id] == null) s.statXp[st.id] = 0;
   // раздел «Контент и бренд» появился в обновлении — добавляем его один раз
   if (!s.migrations.includes('content')) {
@@ -166,6 +168,39 @@ function migrate(s) {
     s.migrations.push('weighDaily');
   }
   s.content = { ...CONTENT_DEFAULT(), ...s.content };
+  if (!s.migrations.includes('simpleSections')) {
+    // Оставляем подключёнными уже используемые шаблоны. Записи, ID и события сохраняются.
+    const used = new Set([...s.events.map(e => e.s), ...s.bosses.map(b => b.sectionId)]);
+    if (s.meditation?.sessions?.length) used.add('meditation');
+    if (s.abstinence?.counters?.length) used.add('abstinence');
+    if (s.content.posts?.length || s.content.stock || s.content.followers?.length) used.add('content');
+    for (const section of s.sections) {
+      if (isExtra(section) && section.id === section.type && !used.has(section.id)
+          && !s.quests.some(q => q.sectionId === section.id && q.createdAt > s.createdAt)) section.hidden = true;
+    }
+    const old = s.sections.filter(x => x.type === 'gratitude');
+    let journal = s.sections.find(x => x.id === 'journal');
+    if (!journal && (old.length || Object.keys(s.gratitude).length)) {
+      journal = { ...d.sections.find(x => x.id === 'journal'), order: s.sections.length };
+      s.sections.push(journal);
+    }
+    for (const section of old) {
+      if (!section.archived && !section.hidden && (journal.hidden || journal.archived)) {
+        journal.hidden = false;
+        journal.archived = false;
+      }
+      for (const q of s.quests.filter(q => q.sectionId === section.id)) {
+        q.sectionId = 'journal';
+        if (section.hidden || section.archived) {
+          q.archived = true;
+          delete q.archivedWith;
+        }
+      }
+      for (const b of s.bosses) if (b.sectionId === section.id) b.sectionId = 'journal';
+    }
+    if (s.events.some(e => e.k === 'will')) s.settings.showWill = true;
+    s.migrations.push('simpleSections');
+  }
   const cq = s.quests.find(x => x.auto === 'carousel' && !x.archived);
   if (cq) cq.target = Math.max(1, s.content.accounts.length * s.content.perAccount);
   return s;
@@ -193,8 +228,6 @@ function writeStatusForSW() {
   const status = {
     date: today(),
     acts: (S.days[today()] || {}).acts || 0,
-    light: !!S.days[today()]?.light,
-    streak: momentumStreak(),
     reminders: S.settings.reminders,
   };
   caches.open('lifegame-meta').then(c => c.put('/__status.json', new Response(JSON.stringify(status), { headers: { 'Content-Type': 'application/json' } }))).catch(() => {});

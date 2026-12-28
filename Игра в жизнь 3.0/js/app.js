@@ -7,14 +7,14 @@ let justQuest = null;
 
 const ROUTES = {
   home: () => renderHome(),
-  campaigns: () => renderCampaigns(),
-  week: () => renderJourneyWeek(),
+  will: () => renderWillStats(),
+  week: () => renderProgress('week'),
   sections: () => renderSections(),
   s: id => renderSection(id),
-  arena: () => renderArena(),
+  arena: tab => renderArena(tab),
   'arena-new': () => renderBossForm(),
   boss: id => renderBoss(id),
-  stats: tab => tab === 'will' ? renderWillStats() : renderStats(),
+  stats: tab => renderProgress(tab),
   friends: () => renderFriends(),
   profile: () => renderProfile(),
   settings: () => renderSettings(),
@@ -22,19 +22,22 @@ const ROUTES = {
 
 function parseHash() {
   const h = location.hash.replace(/^#\/?/, '');
-  const [name, arg] = h.split('/');
-  route = ROUTES[name] ? { name, arg: arg && name !== 'friends' ? decodeURIComponent(arg) : arg || null } : { name: 'home', arg: null };
+  let [name, arg] = h.split('/');
+  const thanks = name === 's' && (arg === 'gratitude' || sectionById(arg)?.type === 'gratitude');
+  if (thanks) arg = 'journal';
+  if (name === 'stats' && arg === 'will') [name, arg] = ['will', null];
+  route = ROUTES[name] ? { name, thanks, arg: arg && name !== 'friends' ? decodeURIComponent(arg) : arg || null } : { name: 'home', arg: null };
 }
 function go(path) { if (location.hash !== '#/' + path) location.hash = '#/' + path; else render(); }
 
 function render() {
-  const key = route.name + '/' + (route.arg || '');
+  const key = route.name + '/' + (route.arg || '') + (route.thanks ? '/thanks' : '');
   const isNew = key !== lastRouteKey;
   const view = $('#view');
   let html;
   try {
     const sec = route.name === 's' ? [sectionById(route.arg)].find(x => x && allowed(x)) : null;
-    if (['arena', 'arena-new', 'boss'].includes(route.name) && !isPremium()) html = lockedView('Арена', 'Большие цели становятся боссами. Каждое действие — удар.', 'swords');
+    if (['arena-new', 'boss'].includes(route.name) && !isPremium()) html = lockedView('Битвы с боссами', 'Большие цели становятся боссами. Каждое действие — удар.', 'swords');
     else if (sec && !sectionUnlocked(route.arg)) html = lockedView(sec.name, `В бесплатной версии доступны ${FREE_SECTIONS} раздела. Выбрать их можно порядком в «Разделах».`, sec.icon);
     else html = ROUTES[route.name](route.arg);
   }
@@ -45,6 +48,7 @@ function render() {
   if (isNew) { window.scrollTo(0, 0); lastRouteKey = key; }
   renderSidebar(); renderBottomNav();
   animateAfterRender(view);
+  animateAfterRender($('#sidebar'));
   if (window.afterViewRender) { const f = window.afterViewRender; window.afterViewRender = null; f(); }
   justQuest = null;
 }
@@ -52,8 +56,8 @@ const rerender = () => render();
 
 /* ---------- верхняя панель ---------- */
 function topbar() {
-  const names = { campaigns: 'Кампании', week: 'Твоя неделя', home: 'Главная', sections: 'Разделы', s: 'Разделы', arena: 'Арена', 'arena-new': 'Арена', boss: 'Арена', stats: 'Статистика', friends: 'Друзья', profile: 'Профиль', settings: 'Настройки' };
-  const groups = { campaigns: 'Игра', week: 'Обзор', home: 'Обзор', stats: 'Обзор', friends: 'Игра', profile: 'Персонаж', settings: 'Система', arena: 'Игра', 'arena-new': 'Игра', boss: 'Игра', sections: 'Жизнь', s: 'Жизнь' };
+  const names = { will: 'Воля', week: 'Прогресс', home: 'Главная', sections: 'Разделы', s: 'Разделы', arena: 'Цели', 'arena-new': 'Цели', boss: 'Цели', stats: 'Прогресс', friends: 'Друзья', profile: 'Профиль', settings: 'Настройки' };
+  const groups = { will: 'Разделы', week: 'Обзор', home: 'Обзор', stats: 'Обзор', friends: 'Профиль', profile: 'Персонаж', settings: 'Система', arena: 'Игра', 'arena-new': 'Игра', boss: 'Игра', sections: 'Жизнь', s: 'Жизнь' };
   const li = levelInfo(), nm = S.profile.name || 'Герой';
   return `<div class="topbar">
     <div class="crumbs">${icon('home', 18)}<span>${groups[route.name]}</span><span>/</span><b>${names[route.name]}</b></div>
@@ -71,21 +75,18 @@ function renderSidebar() {
   const r = route.name, nm = S.profile.name || 'Герой', last = lastActiveDay();
   const item = (to, ic, label, extra = '', active = r === to) =>
     `<button class="nav-item ${active ? 'active' : ''}" data-act="nav" data-to="${to}">${icon(ic, 19)}<span>${label}</span>${extra}</button>`;
-  const activeBosses = visibleBosses().filter(b => b.status === 'active').length;
   const li = levelInfo();
   $('#sidebar').innerHTML = `
     <div class="brand"><div class="brand-mark">${icon('sparkle', 18)}</div><div><b>Игра в жизнь</b><small>Личная RPG · 3.0</small></div></div>
     <div class="side-hello"><h3>С возвращением,<br>${esc(nm)}</h3><p>Последняя активность: ${last ? relDay(last) : 'ещё впереди'}</p></div>
     <div class="nav-group">Обзор</div>
     ${item('home', 'grid', 'Главная')}
-    ${item('stats', 'chart', 'Статистика', '', ['stats','week'].includes(r))}
-    ${item('profile', 'user', 'Персонаж', `<span class="count">${li.level}</span>`)}
-    <div class="nav-group">Игра</div>
-    ${item('campaigns', 'flag', 'Кампании')}
-    ${item('friends', 'friends', 'Друзья')}
-    ${item('arena', 'swords', 'Арена', activeBosses ? `<span class="count">${activeBosses}</span>` : '', ['arena', 'arena-new', 'boss'].includes(r))}
+    ${item('stats', 'chart', 'Прогресс', '', ['stats','week'].includes(r))}
+    ${item('arena', 'target', 'Цели', '', ['arena','arena-new','boss'].includes(r))}
+    ${item('profile', 'user', 'Профиль', `<span class="count">${li.level}</span>`, ['profile','friends'].includes(r))}
     <div class="nav-group" style="display:flex;justify-content:space-between;align-items:center">Разделы<button class="icon-btn sm plain" data-act="nav" data-to="sections" aria-label="Управлять разделами" style="width:24px;height:24px">${icon('plus', 14)}</button></div>
     ${visibleSections().map(s => `<button class="nav-item ${r === 's' && route.arg === s.id ? 'active' : ''}" data-act="nav" data-to="s/${s.id}"><span class="sec-ic" style="--sc:${s.color}">${icon(s.icon, 19)}</span><span>${esc(s.name)}</span>${!sectionUnlocked(s.id) ? `<span class="count" style="margin-left:auto">${icon('crown', 12)}</span>` : sectionDoneToday(s) ? `<span class="dot" style="background:${s.color}"></span>` : ''}</button>`).join('')}
+    ${S.settings.showWill ? item('will', 'shield', 'Воля') : ''}
     ${item('sections', 'menu', 'Все разделы', '', r === 'sections')}
     <div class="side-foot">
       <div class="nav-group">Система</div>
@@ -107,11 +108,10 @@ function renderBottomNav() {
   const b = (to, ic, label, act) => `<button class="${act ? 'active' : ''}" data-act="nav" data-to="${to}">${icon(ic, 22)}<span>${label}</span></button>`;
   $('#bottomNav').innerHTML =
     b('home', 'grid', 'Главная', r === 'home') +
-    b('sections', 'leaf', 'Разделы', ['sections','s','campaigns'].includes(r)) +
-    b('arena', 'swords', 'Арена', ['arena', 'arena-new', 'boss'].includes(r)) +
-    b('stats', 'chart', 'Статистика', ['stats','week'].includes(r)) +
-    b('friends', 'friends', 'Друзья', r === 'friends') +
-    b('profile', 'user', 'Персонаж', r === 'profile' || r === 'settings');
+    b('sections', 'leaf', 'Разделы', ['sections','s','will'].includes(r)) +
+    b('arena', 'target', 'Цели', ['arena', 'arena-new', 'boss'].includes(r)) +
+    b('stats', 'chart', 'Прогресс', ['stats','week'].includes(r)) +
+    b('profile', 'user', 'Профиль', ['profile','settings','friends'].includes(r));
 }
 
 /* ---------- обработка событий ---------- */
@@ -171,7 +171,7 @@ ACTIONS.quest = el => {
 /* ---------- смена дня, напоминания ---------- */
 function checkDay() {
   if (!document.hidden && route.name === 'friends' && !$('#modal')) refreshFriends();
-  if (S.lastOpen !== today()) { rollover(); render(); flushFx(); showComeback(); }
+  if (S.lastOpen !== today()) { rollover(); render(); flushFx(); }
   checkReminder();
 }
 document.addEventListener('visibilitychange', () => {
@@ -180,14 +180,11 @@ document.addEventListener('visibilitychange', () => {
 setInterval(checkDay, 60 * 1000);
 
 function reminderText() {
-  const s = momentumStreak();
-  if (s >= 1) return `Твоему импульсу ${s} ${pDays(s)}. Одно задание, и он продолжится.`;
-  if (S.momentum.best > 0) return 'Самое время начать новую серию. Одно небольшое задание — и импульс снова горит.';
   return 'Одно маленькое дело сегодня — и твой персонаж станет чуть сильнее.';
 }
 function checkReminder() {
   const r = S.settings.reminders;
-  if (isLightDay() || !r.enabled || !('Notification' in window) || Notification.permission !== 'granted') return;
+  if (!r.enabled || !('Notification' in window) || Notification.permission !== 'granted') return;
   const now = new Date(), t = today();
   if (!r.days.includes(now.getDay())) return;
   if ((S.days[t] || {}).acts > 0) return;
@@ -284,7 +281,7 @@ function showOnboarding() {
   openModal(`${modalHead('Добро пожаловать', 'Это твоя личная ролевая игра. Каждое полезное действие в реальной жизни даёт опыт.')}
     <form data-form="onboard" class="stack">
       <label class="field"><span>Как к тебе обращаться?</span><input class="input" name="name" placeholder="Имя" maxlength="24" autofocus required></label>
-      <div class="callout acc">${icon('flame', 18)}<div><b>Импульс</b> — твоя главная серия. Достаточно одного задания в день, чтобы её сохранить. Щиты прикроют, если день не задался.</div></div>
+      <div class="callout acc">${icon('leaf', 18)}<div>Открой «Разделы» и оставь в плане только те задания, которые подходят тебе.</div></div>
       <div class="modal-f"><button class="btn primary block">Начать игру</button></div>
       <button type="button" class="btn ghost block" data-act="login">У меня уже есть аккаунт — войти</button>
     </form>`, { onClose: () => { } });
@@ -292,32 +289,11 @@ function showOnboarding() {
 FORMS.onboard = d => {
   S.profile.name = (d.name || '').trim() || 'Герой';
   saveState();
-  toast({ icon: 'sparkle', title: `Привет, ${S.profile.name}`, text: 'Отметь первое задание — и импульс загорится.' });
+  toast({ icon: 'sparkle', title: `Привет, ${S.profile.name}`, text: 'Отметь первое задание, чтобы получить опыт.' });
   // окно не закрываем, а плавно превращаем в предложение подписки
   if (BILLING.paywall && !Cloud.user && !S.offerSeen) showWelcomeOffer(); else closeModal(true);
   return false;
 };
-function showComeback() {
-  if (!S.comeback || S.comeback.shown) return;
-  S.comeback.shown = true; saveState();
-  const g = S.comeback.gap;
-  openModal(`<div style="text-align:center;padding:10px 0 4px">
-      <div class="cel-badge" style="width:96px;height:96px;margin:0 auto 18px;border-radius:50%;display:grid;place-items:center;background:radial-gradient(circle at 50% 35%,rgba(255,255,255,.16),rgba(40,30,44,.6) 65%);border:1px solid var(--line-2)">${icon('sun', 40)}</div>
-      <h2 style="margin:0;font-family:var(--font-d);font-weight:400;font-size:28px;letter-spacing:-.03em">Рады тебя видеть, ${esc(S.profile.name || 'герой')}</h2>
-      <p class="muted" style="max-width:380px;margin:10px auto 0">Тебя не было ${g} ${pDays(g)}. Так бывает у всех — главное, что ты здесь. Весь опыт и достижения на месте.</p>
-    </div>
-    <div class="card flat mt2" style="border-radius:20px">
-      <div class="label mb">Лёгкий план на возвращение</div>
-      <div class="list">
-        <div class="li">${icon('check', 18)}<div class="grow"><b>День 1</b><small>Одно любое задание — этого достаточно</small></div></div>
-        <div class="li">${icon('check', 18)}<div class="grow"><b>День 2</b><small>Два задания из любимого раздела</small></div></div>
-        <div class="li">${icon('check', 18)}<div class="grow"><b>День 3</b><small>Половина ежедневных заданий</small></div></div>
-      </div>
-      <div class="callout acc mt">${icon('zap', 18)}<div>Три дня опыт идёт с бонусом <b>×1,5</b>.</div></div>
-    </div>
-    <div class="modal-f"><button class="btn primary block" data-act="closeModal">Вернуться в игру</button></div>`);
-}
-
 /* ---------- запуск ---------- */
 window.addEventListener('hashchange', () => {
   if (route.name === 'friends') resetFriends();
@@ -330,7 +306,7 @@ render();
 setTimeout(() => {
   flushFx();
   if (route.name !== 'friends' || !route.arg) {
-    if (!S.profile.name) showWelcome(); else showComeback();
+    if (!S.profile.name) showWelcome();
   }
   startupReady = true;
   showStartupQuote();

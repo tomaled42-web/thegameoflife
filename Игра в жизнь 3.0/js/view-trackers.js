@@ -284,66 +284,6 @@ ACTIONS.delPhoto = async el => {
 };
 
 /* ======================= ТРЕНИРОВКИ ======================= */
-function pushupRow() {
-  const entry = pushupToday(), reps = entry?.reps || 0, goal = pushupGoal();
-  const done = reps >= goal;
-  return `<button type="button" class="quest${done ? ' done' : ''}" data-act="pushups">
-    <span class="ico-box sm">${icon(done ? 'check' : 'target', 18)}</span>
-    <span class="qt"><b>Отжимания</b><small>Сегодня · ${reps} из ${goal}</small>
-      <span class="bar thin" style="display:block;margin-top:6px"><i style="background:var(--accent);width:${Math.min(100, reps / goal * 100)}%"></i></span>
-    </span>
-    <span class="qx">${entry ? '+' + entry.xp + ' XP' : 'до 40 XP'}</span>
-  </button>`;
-}
-
-ACTIONS.pushups = () => {
-  const entry = pushupToday();
-  const modal = openModal(modalHead('Отжимания', 'Выполни цель за день, и одна тренировка попадёт в зачёт недели.') + `
-    <form class="stack" data-form="pushups" data-day="${today()}">
-      <label class="field"><span>Всего за сегодня</span>
-        <input class="input" type="number" inputmode="numeric" name="reps" min="0" step="1" value="${entry?.reps || 0}" data-input="pushups" required></label>
-      <div class="dots5">${[5, 10, 15, 20, 25, 50].map(n => `<button type="button" data-act="addReps" data-n="${n}">+${n}</button>`).join('')}</div>
-      <label class="field"><span>Цель на день</span>
-        <input class="input" type="number" inputmode="numeric" name="goal" min="1" step="1" value="${pushupGoal()}" data-input="pushups" required></label>
-      <div class="callout" aria-live="polite" data-pushup-preview></div>
-      <button class="btn primary block">Сохранить</button>
-    </form>`);
-  INPUTS.pushups(modal.querySelector('[name=reps]'));
-  return false;
-};
-ACTIONS.addReps = el => {
-  const input = el.form.elements.reps;
-  input.value = Number(input.value) + Number(el.dataset.n);
-  INPUTS.pushups(input);
-  return false;
-};
-INPUTS.pushups = el => {
-  const form = el.form, { reps, goal } = form.elements;
-  const score = pushupScore(reps.valueAsNumber, goal.valueAsNumber);
-  const old = pushupToday();
-  const preview = form.querySelector('[data-pushup-preview]');
-  if (!score) {
-    preview.textContent = 'Укажи число повторов и цель от 1.';
-    return;
-  }
-  const done = old && old.reps >= old.goal;
-  const status = score.done ? (done ? 'Тренировка уже зачтена' : '+1 тренировка за неделю')
-    : done ? 'Тренировка будет снята с зачёта' : `До цели ещё ${+goal.value - +reps.value}`;
-  preview.textContent = `${old && old.xp !== score.xp ? old.xp + ' → ' : ''}${score.xp} из 40 XP · ${status}`;
-};
-FORMS.pushups = (data, form) => {
-  if (form.dataset.day !== today()) {
-    closeModal(true);
-    toast({ icon: 'clock', title: 'Начался новый день', text: 'Открой запись заново.' });
-    return;
-  }
-  const result = recordPushups(+data.reps, +data.goal);
-  if (!result) return false;
-  closeModal(true);
-  toast({ icon: 'dumbbell', title: result.credited ? 'Тренировка зачтена' : result.revoked ? 'Зачёт тренировки снят' : 'Отжимания сохранены',
-    text: `${data.reps} из ${data.goal} · ${result.xp} XP за день` });
-};
-
 const WO_MINUTES = [20, 30, 45, 60, 90];
 const woDraft = { type: 'strength', min: 45, effort: 2 };
 TRACKERS.workout = sec => {
@@ -372,7 +312,6 @@ TRACKERS.workout = sec => {
     </div>
     <div class="card">
       <div class="card-h"><h3>${icon('plus', 18)} Записать тренировку</h3></div>
-      <div class="quests mb">${pushupRow()}</div>
       ${woFormHtml()}
     </div>
   </div>
@@ -400,8 +339,7 @@ TRACKERS.workout = sec => {
       <div class="card-h"><h3>${icon('clock', 18)} Последние тренировки</h3></div>
       ${WO.list.length ? `<div class="list">${[...WO.list].sort((a, b) => b.d < a.d ? -1 : b.d > a.d ? 1 : b.t - a.t).slice(0, 6).map(w => { const t = woType(w); return `<div class="li"><div class="ico-box sm">${icon(t.icon, 16)}</div>
         <div class="grow"><b>${w.pushupId ? 'Отжимания · ' + fmtNum(w.reps) : t.name}${woMin(w) ? ` · ${woMin(w)} мин` : ''}</b><small>${relDay(w.d)}${w.effort ? ' · ' + WO_EFFORT[w.effort - 1].toLowerCase() : ''}</small></div>
-        ${w.pushupId ? (w.d === today() ? `<button class="icon-btn sm plain" data-act="pushups" aria-label="Изменить отжимания">${icon('pen', 15)}</button>` : '')
-          : `<button class="icon-btn sm plain" data-act="delWorkout" data-id="${w.id}" aria-label="Удалить">${icon('trash', 15)}</button>`}</div>`; }).join('')}</div>` : emptyState('dumbbell', 'Пока пусто')}
+        ${w.pushupId ? '' : `<button class="icon-btn sm plain" data-act="delWorkout" data-id="${w.id}" aria-label="Удалить">${icon('trash', 15)}</button>`}</div>`; }).join('')}</div>` : emptyState('dumbbell', 'Пока пусто')}
     </div>
   </div>`;
 };
@@ -453,7 +391,6 @@ FORMS.saveWorkout = (d, form) => {
 ACTIONS.delWorkout = async el => {
   if (!await confirmDialog({ title: 'Удалить тренировку?', text: 'Опыт за неё останется.', ok: 'Удалить', danger: true })) return false;
   S.workouts.list = S.workouts.list.filter(w => w.id !== el.dataset.id);
-  if (S.journey) updateCampaign();
   saveState();
 };
 
@@ -657,6 +594,7 @@ TRACKERS.abstinence = sec => {
   }).join('')}</div>` : `<div class="card">${emptyState('ban', 'Добавь первый счётчик — например, «Сладкое», «Соцсети» или «Сигареты»', '<button class="btn sm primary" data-act="newCounter">Добавить счётчик</button>')}</div>`}`;
 };
 function checkAbstMilestones() {
+  if (!visibleSections().some(s => s.type === 'abstinence')) return;
   for (const c of S.abstinence.counters) {
     const n = abstDays(c); c.awarded ||= [];
     ABST_MS.forEach((m, i) => {
@@ -782,7 +720,7 @@ FORMS.saveGratitude = d => {
   if (items.length < 3) { toast({ icon: 'alert', title: 'Нужно три пункта' }); return false; }
   const isNew = !S.gratitude[today()];
   S.gratitude[today()] = items;
-  if (isNew) { tracker('gratitude', items.length >= 5 ? 10 : 5, 'Благодарность', ['gratitude']); autoQuest('gratitude'); }
+  if (isNew) { tracker('journal', items.length >= 5 ? 10 : 5, 'Благодарность', ['gratitude']); autoQuest('gratitude'); }
   else saveState();
 };
 
