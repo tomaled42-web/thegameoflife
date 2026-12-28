@@ -2,9 +2,21 @@
 'use strict';
 
 UI.period = 'month';
-const PERIODS = { week: [7, 'Неделя'], month: [30, 'Месяц'], half: [182, 'Полгода'], year: [365, 'Год'] };
+const PERIODS = { week: [7, '7 дней'], month: [30, 'Месяц'], half: [182, 'Полгода'], year: [365, 'Год'] };
 const STAT_COLORS = { body: '#8fdcc0', strength: '#f2a28e', intellect: '#9fc3ff', spirit: '#b7a6f2', will: '#f0c890', mastery: '#d7a8d0', influence: '#c8dca0' };
 
+
+function renderProgress(tab) {
+  const current = ['week','badges'].includes(tab) ? tab : 'stats';
+  const tabs = [['stats','Статистика'],['week','Неделя'],['badges','Достижения']];
+  return `<div class="page-h"><h1>Прогресс</h1>
+      ${segmented('progressTab', tabs, current, 'progress-tabs')}</div>
+    ${current === 'week' ? renderJourneyWeek() : current === 'badges' ? renderAchievements() : renderStats()}`;
+}
+ACTIONS.progressTab = el => {
+  go({week:'week', badges:'stats/badges', stats:'stats'}[el.dataset.v]);
+  return false;
+};
 
 function renderStats() {
   const [n] = PERIODS[UI.period], t = today(), from = addDays(t, -(n - 1)), pFrom = addDays(from, -n), pTo = addDays(from, -1);
@@ -38,11 +50,9 @@ function renderStats() {
 
   return `
   <div class="page-h">
-    <div><div class="eyebrow"><span class="live"></span>Обновлено только что</div><h1>Статистика</h1><p>Сравнение только с самим собой.</p></div>
+    <div class="label">Сравнение с прошлым периодом</div>
     ${segmented('period', Object.entries(PERIODS).map(([k, [, l]]) => [k, l]), UI.period)}
   </div>
-  <div class="mb">${weekLink()}</div>
-  ${willCard()}
   <div class="grid g4 keep">
     ${kpi('Опыт', fmtNum(xp), 'XP', pct(xp, pxp))}
     ${kpi('Заданий выполнено', tasks, '', pct(tasks, ptasks))}
@@ -82,7 +92,7 @@ function renderStats() {
     </div>
   </div>
   <div class="section-title"><h2>По разделам</h2><small>${PERIODS[UI.period][1].toLowerCase()}</small></div>
-  <div class="grid g3">${activeSections().map(s => { const m = idx.sec[s.id] || {}, v = xpBetween(from, t, m), pv = xpBetween(pFrom, pTo, m);
+  <div class="grid g3">${visibleSections().map(s => { const m = idx.sec[s.id] || {}, v = xpBetween(from, t, m), pv = xpBetween(pFrom, pTo, m);
     const sp = daysRange(addDays(t, -13), t).map(d => xpOn(d, m));
     return `<div class="card tight click" data-act="nav" data-to="s/${s.id}"><div class="row between">${sectionIconBox(s, 16, 'sm')}${deltaBadge(pct(v, pv))}</div>
       <div class="label mt">${esc(s.name)}</div><div class="num num-s" style="margin-top:6px">${fmtNum(v)}<span class="u">XP</span></div><div class="mt">${sparkline(sp, { color: s.color })}</div></div>`; }).join('')}</div>`;
@@ -107,12 +117,12 @@ function achievementGrid(badges) {
 function renderProfile() {
   const li = levelInfo(), nm = S.profile.name || 'Герой';
   const titles = [...TITLES.filter(([l]) => l <= li.level).map(([, n]) => n), ...S.titles];
-  const badges = [...ACHIEVEMENTS, ...WILL_BADGES];
-  const got = badges.filter(a => S.achievements[a.id]).length;
-  const won = S.bosses.filter(b => b.status === 'won').length;
+  const won = visibleBosses().filter(b => b.status === 'won').length +
+    S.quests.filter(q => q.kind === 'goal' && !hiddenDebtSection(q.sectionId) && questStatus(q).done).length;
   return `
   <div class="page-h"><div><div class="eyebrow"><span class="live"></span>В игре с ${fmtDay(S.createdAt, true)}</div><h1>${esc(nm)}</h1><p>${esc(currentTitle())} · уровень ${li.level}</p></div>
-    <button class="btn" data-act="nav" data-to="settings">${icon('settings', 16)} Настройки</button></div>
+    <div class="row wrap"><button class="btn" data-act="nav" data-to="friends">${icon('friends', 16)} Друзья</button>
+    <button class="btn" data-act="nav" data-to="settings">${icon('settings', 16)} Настройки</button></div></div>
   <div class="grid g-hero">
     <div class="card glow">
       <div class="row" style="gap:24px;flex-wrap:wrap">
@@ -120,7 +130,7 @@ function renderProfile() {
         <div class="grow">
           <div class="label">Титул</div>
           <select class="input mt" style="max-width:280px" data-change="pickTitle"><option value="">Авто: ${titleForLevel(li.level)}</option>${titles.map(t => `<option ${S.profile.title === t ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>
-          <div class="kv mt2"><div><small>Опыт</small><b>${fmtNum(S.xp)}</b></div><div><small>До уровня</small><b>${fmtNum(li.left)}</b></div><div><small>Лучшая серия</small><b>${S.momentum.best}</b></div><div><small>Побед</small><b>${won}</b></div></div>
+          <div class="kv mt2"><div><small>Опыт</small><b>${fmtNum(S.xp)}</b></div><div><small>До уровня</small><b>${fmtNum(li.left)}</b></div><div><small>Целей достигнуто</small><b>${won}</b></div></div>
         </div>
       </div>
       <div class="hr"></div>
@@ -131,8 +141,8 @@ function renderProfile() {
       <div class="card-h"><h3>${icon('user', 18)} Характеристики</h3></div>
       ${STATS.map(s => {
         const xp = S.statXp[s.id] || 0;
-        const label = s.id === 'will'
-          ? `<button class="row" data-act="nav" data-to="stats/will"><b>${s.name}</b>${icon('chevR', 14)}</button>`
+        const label = s.id === 'will' && S.settings.showWill
+          ? `<button class="row" data-act="nav" data-to="will"><b>${s.name}</b>${icon('chevR', 14)}</button>`
           : `<b>${s.name}</b>`;
         return `<div class="stat-row"><span style="color:${STAT_COLORS[s.id]}">${icon(s.icon, 18)}</span>
           ${label}<span class="sub">ур. ${statLevel(xp)} · ${fmtNum(xp)} XP</span>
@@ -141,7 +151,30 @@ function renderProfile() {
       <div class="sub mt">Каждый раздел качает свою характеристику. Победа над боссом даёт крупный прирост.</div>
     </div>
   </div>
-  <div class="section-title"><h2>Достижения</h2><small>${got} из ${badges.length}</small></div>
+  `;
+}
+
+// Уже полученные награды прошлых версий остаются в коллекции.
+const pastBadges = {
+  streak7:'Неделя огня', streak30:'Месяц силы', streak100:'Сотня дней', streak365:'Год без остановки',
+  challenge10:'Смельчак', comeback:'Возвращение', shields:'Броня',
+  'journey-body-0':'Первый подъём', 'journey-body-1':'Второе дыхание', 'journey-body-2':'Покоритель вершин',
+  'journey-will-0':'Верность слову', 'journey-will-1':'Часовой', 'journey-will-2':'Хранитель клятвы',
+  'journey-intellect-0':'Искатель знаний', 'journey-intellect-1':'Исследователь', 'journey-intellect-2':'Архитектор идей',
+};
+function renderAchievements() {
+  const legacy = Object.entries(pastBadges).filter(([id]) => S.achievements[id]).map(([id,name]) => ({id,name,icon:'trophy'}));
+  const types = new Set(visibleSections().map(s => s.type));
+  const available = ACHIEVEMENTS.filter(a => {
+    if (S.achievements[a.id]) return true;
+    if (a.id.startsWith('med')) return types.has('meditation');
+    if (a.id.startsWith('abst')) return types.has('abstinence');
+    if (/^(car|accs|stock|fol)/.test(a.id)) return types.has('content');
+    return true;
+  });
+  const badges = [...available, ...WILL_BADGES.filter(a => S.settings.showWill || S.achievements[a.id]), ...legacy];
+  const got = badges.filter(a => S.achievements[a.id]).length;
+  return `<div class="section-title"><h2>Достижения</h2><small>${got} из ${badges.length}</small></div>
   ${achievementGrid(badges.sort((a, b) => Number(!!S.achievements[b.id]) - Number(!!S.achievements[a.id])))}
   <div class="section-title"><h2>Редкие значки</h2><small>${S.badges.length} из ${RARE_BADGES.length} · выпадают случайно</small></div>
   <div class="grid g4 keep">${RARE_BADGES.map(b => { const g = S.badges.find(x => x.id === b.id); return `<div class="achv ${g ? 'on' : ''}"><div class="medal">${g ? icon(b.icon, 24) : icon('gift', 22)}</div><b>${g ? b.name : '???'}</b><small>${g ? fmtDay(g.d) : 'ещё не выпал'}</small></div>`; }).join('')}</div>`;
@@ -163,7 +196,6 @@ function renderSettings() {
       <div class="card"><div class="card-h"><h3>${icon('user', 18)} Профиль</h3></div>
         <form data-form="saveName" class="row"><input class="input grow" name="name" value="${esc(S.profile.name)}" placeholder="Имя" maxlength="24"><button class="btn primary">Сохранить</button></form></div>
       <div class="card"><div class="card-h"><h3>${icon('bell', 18)} Напоминания</h3>${switchEl('remToggle', R.enabled)}</div>
-        <p class="muted" style="margin-top:0">Вечером, если ты ещё ничего не сделал: «Твоему импульсу ${momentumStreak()} ${pDays(momentumStreak())}. Одно задание, и он продолжится».</p>
         <div class="form-grid ${R.enabled ? '' : 'hide'}">
           <label class="field"><span>Время</span><input class="input" type="time" value="${R.time}" data-change="remTime"></label>
           <div class="field"><span>Второе напоминание</span><div class="row">${switchEl('remSecond', R.second)}<input class="input" type="time" value="${R.secondTime}" data-change="remTime2" ${R.second ? '' : 'disabled style="opacity:.4"'}></div></div>
@@ -174,8 +206,6 @@ function renderSettings() {
       </div>
       <div class="card"><div class="card-h"><h3>${icon('flame', 18)} Игра</h3></div>
         <div class="list">
-          <div class="li"><div class="grow"><b>Максимум щитов</b><small>Щит даётся за каждую неделю без пропусков</small></div>${segmented('setShields', [['2', '2'], ['3', '3']], String(S.settings.maxShields), 'soft')}</div>
-          <div class="li"><div class="grow"><b>Дневная норма</b><small>Восстановление серии требует двойной нормы: ${restoreNeed()} задания</small></div>${segmented('setMin', [['1', '1'], ['2', '2'], ['3', '3'], ['4', '4']], String(S.settings.minTasks), 'soft')}</div>
           <div class="li"><div class="grow"><b>Звуки</b><small>Мягкий отклик на действия и колокольчик медитации</small></div>${switchEl('setSound', S.settings.sound)}</div>
         </div></div>
     </div>
@@ -220,8 +250,6 @@ INPUTS.remTime2 = el => { S.settings.reminders.secondTime = el.value || '22:00';
 ACTIONS.remSecond = () => { S.settings.reminders.second = !S.settings.reminders.second; saveState(); };
 ACTIONS.remDay = el => { const R = S.settings.reminders, v = +el.dataset.v; R.days = R.days.includes(v) ? R.days.filter(x => x !== v) : [...R.days, v]; saveState(); };
 ACTIONS.remTest = () => { showNotification('Игра в жизнь', reminderText()); return false; };
-ACTIONS.setShields = el => { S.settings.maxShields = +el.dataset.v; S.momentum.shields = Math.min(S.momentum.shields, S.settings.maxShields); saveState(); };
-ACTIONS.setMin = el => { S.settings.minTasks = +el.dataset.v; saveState(); };
 ACTIONS.setSound = () => { S.settings.sound = !S.settings.sound; saveState(); };
 ACTIONS.exportData = async () => {
   let photos = []; try { photos = await PhotoDB.all(); } catch (e) { }

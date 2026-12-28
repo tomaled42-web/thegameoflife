@@ -1,164 +1,6 @@
-/* Маршруты, восстановление и недельный отчёт */
 'use strict';
 
-function journeyShortcuts() {
-  const c = activeCampaign();
-  return `<div class="j-shortcuts mb">
-    <button class="btn" data-act="nav" data-to="campaigns">${icon('flag',16)} Кампании ${c ? campaignDates(c).length + '/30' : ''}</button>
-    <button class="btn" data-act="lightMode" data-date="${today()}">${icon('moon',16)} ${isLightDay() ? 'Обычный день' : 'Сложный день'}</button>
-  </div>`;
-}
 const weekLink = () => `<button class="btn block mt" data-act="nav" data-to="week">${icon('sparkle',16)} Твоя неделя ${icon('chevR',14)}</button>`;
-
-ACTIONS.lightMode = async el => {
-  const date = el.dataset.date;
-  if (isLightDay() || await confirmDialog({ title: 'Сложный день', ok: 'Облегчить план',
-    text: 'Можно просто отдохнуть. Импульс сохранится без роста и расхода щита. Маленькие шаги не дают XP и не закрывают полные квесты. Завтра вернётся обычный план.' })) {
-    toggleLightDay(date);
-    window.scrollTo(0,0);
-  }
-};
-ACTIONS.smallStep = el => toggleLightStep(el.dataset.id, el.dataset.date);
-
-function journeyRow(q, small = false) {
-  const st = small ? null : campaignStatus(q);
-  const done = small ? !!dayRec().smallSteps?.includes(q.id) : st.done;
-  const xp = small || q.workout ? 0 : Math.round(q.xp / st.target);
-  const sub = small ? q.title : q.workout ? 'Из журнала тренировок' : q.campaign ? 'Квест кампании' :
-    'Из твоего плана' + (st.target > 1 ? ' · ' + st.count + '/' + st.target : '');
-  return `<button class="quest j-task ${done ? 'done' : ''} ${justQuest === q.id ? 'just' : ''}" aria-pressed="${done}"
-    data-act="${small ? 'smallStep' : 'journeyQuest'}" data-id="${esc(q.id)}" data-date="${today()}">
-    <span class="chk">${icon('check',16)}</span><span class="qt"><b>${esc(small ? q.small : q.title)}</b><small>${esc(sub)}</small></span>
-    ${small ? '' : `<span class="qx">${done ? 'Готово' : q.workout ? 'Записать' : '+' + xp + ' XP'}</span>`}</button>`;
-}
-function lightCard() {
-  return `<section class="card glow mb" style="--cg:var(--accent-glow)">
-    <div class="card-h"><h3>${icon('moon',18)} Сложный день</h3><span class="chip">До полуночи</span></div>
-    <p class="j-copy mb">Отдыхать можно без отметок. Эти шаги по желанию, без XP. Завтра продолжишь с того же места.</p>
-    <div class="quests">${lightTasks().map(q => journeyRow(q,true)).join('')}</div>
-  </section>`;
-}
-
-function campaignToday(full = false) {
-  const c = activeCampaign();
-  if (!c || (isLightDay() && !full)) return '';
-  const p = campaignPlan(c);
-  if (!full && p.finished && !p.done) return '';
-  return `<section class="card ${full ? '' : 'mb'}" style="--jc:${c.color}">
-    <div class="card-h"><h3>${icon(c.icon,19)} ${full ? 'Квесты дня' : c.name}</h3>
-      <button class="chip" data-act="nav" data-to="campaigns">День ${p.n+1} ${icon('flag',13)}</button></div>
-    ${full && !p.finished && !isLightDay() ? `<p class="j-copy mb">${c.story[Math.floor(p.n / 5)]}</p>` : ''}
-    ${isLightDay() ? '<p class="j-copy">Сегодня можно отдохнуть. Маршрут сохранён.</p>' :
-      p.finished && !p.done ? '<p class="j-copy">Все 30 дней пройдены.</p>' :
-      `<div class="quests">${p.quests.map(q => journeyRow(q)).join('')}</div>`}
-    ${p.done ? `<div class="j-note mt">${icon('check',18)} ${p.finished ? 'Кампания пройдена!' : 'День пройден. Следующий откроется завтра.'}</div>` : ''}
-  </section>`;
-}
-ACTIONS.journeyQuest = el => {
-  const c = activeCampaign();
-  const q = c && campaignPlan(c).quests.find(x => x.id === el.dataset.id);
-  if (!q || el.dataset.date !== today() || isLightDay()) return;
-  if (q.workout) {
-    if (!workoutAvailable()) return false;
-    if (campaignStatus(q).done) go('s/workout');
-    else {
-      ACTIONS.newWorkout();
-      const f = $('#modal form[data-form=saveWorkout]');
-      f.elements.min.value = q.minutes;
-      woSyncForm(f);
-    }
-    return false;
-  }
-  markCampaignQuest(el.dataset.id, el.dataset.date);
-  justQuest = el.dataset.id;
-};
-
-function journeyLandscape() {
-  return `<svg class="j-land" viewBox="0 0 400 126" aria-hidden="true" preserveAspectRatio="xMidYMid slice">
-    <circle cx="294" cy="55" r="44" opacity=".05"/><circle cx="294" cy="55" r="32" opacity=".10"/>
-    <circle cx="294" cy="55" r="22" opacity=".7"/>
-    <path d="M0 94 67 52 117 84 163 43 219 80 255 62 292 79 340 34 400 77V126H0Z" opacity=".13"/>
-    <path d="M0 97 91 70 172 97 265 46 306 80 353 67 400 81V126H0Z" opacity=".22"/>
-    <path d="M0 99 72 92 141 114 193 87 231 94 292 68 350 95 400 69V126H0Z" fill="var(--raised-surface)"/>
-    <path d="M0 99 72 92 141 114 193 87 231 94 292 68 350 95 400 69" fill="none" stroke="currentColor" opacity=".52"/>
-    <path d="M39 31h4m-2-2v4m67-12h6m-3-3v6m86 9h4m-2-2v4m159-13h4m-2-2v4" stroke="currentColor"/>
-  </svg>`;
-}
-
-function campaignRoute(c) {
-  const p = campaignPlan(c);
-  return `<section class="card j-route" style="--jc:${c.color}">
-    <div class="j-banner">${journeyLandscape()}<span class="j-emblem">${icon(c.icon,30)}</span></div>
-    <div class="row between"><span class="j-cap">${p.finished ? 'Пройдено' : 'Глава 0' + (p.stage+1) + ' / 03'}</span><span class="chip">${p.count} / 30</span></div>
-    <h2>${c.name}</h2><p class="j-copy">${p.finished ? 'Маршрут завершён. Достижения доступны в профиле.' : c.chapters[p.stage][1]}</p>
-    ${c.chapters.map(([name],i) => `<div class="j-chapter ${p.stage === i ? 'current' : ''}">
-      <div class="row between"><span>${name}</span><small>${icon(i===2 ? 'crown' : 'star',14)} ${c.awards[i]}</small></div>
-      <div class="j-track">${Array.from({ length: 10 }, (_, j) => {
-        const d = 10*i + j + 1;
-        return `<span class="${d <= p.count ? 'past' : !p.done && d === p.n+1 ? 'now' : ''}" title="День ${d}">${d <= p.count ? icon('check',13) : d}</span>`;
-      }).join('')}</div></div>`).join('')}
-    <div class="j-note mt2">${icon('crown',19)} Финал · «${c.awards[2]}» и 30 XP</div>
-  </section>`;
-}
-
-function campaignTile(c) {
-  const dates = campaignDates(c);
-  return `<section class="card j-tile" style="--jc:${c.color}">
-    <div class="row between"><span class="j-emblem">${icon(c.icon,24)}</span><span class="chip">${dates.length ? dates.length + ' / 30' : '30 дней'}</span></div>
-    <h2>${c.name}</h2><p class="j-copy">${c.intro}</p>
-    <div class="j-note">${icon('crown',17)} ${c.awards[2]}</div>
-    <button class="btn block" data-act="campaignSetup" data-id="${c.id}" ${dates.length === 30 || campaignBusy() ? 'disabled' : ''}>
-      ${dates.length === 30 ? 'Пройдено' : dates.length ? 'Продолжить' : 'Выбрать'} ${icon('chevR',16)}</button>
-  </section>`;
-}
-
-function renderCampaigns() {
-  const c = activeCampaign();
-  return `<div class="page-h"><div><div class="eyebrow">${icon('flag',15)} 3 главы · 30 дней</div><h1>Кампании</h1>
-    <p>Два квеста в день. За каждую главу — достижение и 30 XP. Пропуски не сбрасывают путь.</p></div></div>
-    ${c ? `<div class="grid g-main">${campaignRoute(c)}
-      <div class="stack">${campaignToday(true)}
-        <div class="card"><div class="card-h"><h3>${icon('settings',17)} Твой план</h3></div>
-        <p class="j-copy">${campaignBusy() ? 'Сегодня уже есть отметки. Изменить план или сменить кампанию можно завтра.' : 'Настрой темп или замени квесты заданиями из своего плана. При смене кампании прогресс сохранится.'}</p>
-        ${campaignDates(c).length < 30 ? `<button class="btn mt" data-act="campaignSetup" data-id="${c.id}" ${campaignBusy() ? 'disabled' : ''}>Настроить</button>` : ''}
-        </div></div></div>
-      <div class="section-title"><h2>Другие кампании</h2></div>` : ''}
-    <div class="grid ${c ? 'g2' : 'g3'}">${CAMPAIGNS.filter(x => x !== c).map(campaignTile).join('')}</div>`;
-}
-
-ACTIONS.campaignSetup = el => {
-  const c = campaignById(el.dataset.id), run = S.journey?.runs[c.id], options = dailyQuests();
-  const links = run?.links || [c.id === 'intellect' ? options.find(q => q.auto === 'reading')?.id : '', ''];
-  const n = campaignDates(c).length, stage = Math.floor(n/10);
-  const tasks = c.tasks(n, (run?.pace || 5)*(stage+1), stage);
-  openModal(`${modalHead(c.name, 'День ' + (n+1) + ' · ' + c.chapters[stage][0])}
-    <form class="stack" data-form="campaignPlan">
-      <input type="hidden" name="campaign" value="${c.id}">
-      <label class="field"><span>Темп первого квеста по главам</span>
-      <select class="input" name="pace" data-change="journeyPace">${[3,5,10].map((v,i) =>
-        `<option value="${v}" ${(run?.pace || 5) === v ? 'selected' : ''}>${['Спокойный','Обычный','Интенсивный'][i]} · ${v} → ${v*2} → ${v*3} мин</option>`).join('')}</select></label>
-      ${tasks.map((title,i) => `<label class="field"><span>${i+1}. ${c.slots[i]}</span>
-        <select class="input" name="slot${i}"><option value="">${title}</option>
-        <optgroup label="Мои ежедневные задания">${options.map(q => `<option value="${esc(q.id)}" ${q.id === links[i] ? 'selected' : ''}>${esc(q.title)}</option>`).join('')}</optgroup></select></label>`).join('')}
-      <p class="j-copy">Уже делаешь это? Выбери своё задание из списка. Сохранятся его цель и награда, а одна отметка зачтётся в обоих местах.</p>
-      <div class="j-error" role="alert"></div>
-      <button class="btn primary block">${run ? 'Сохранить и продолжить' : 'Начать кампанию'}</button>
-    </form>`);
-  return false;
-};
-INPUTS.journeyPace = el => {
-  const f = el.form.elements, c = campaignById(f.campaign.value), n = campaignDates(c).length;
-  f.slot0.options[0].text = c.tasks(n, +el.value * (Math.floor(n/10)+1), Math.floor(n/10))[0];
-  return false;
-};
-FORMS.campaignPlan = (d, form) => {
-  if (!setCampaign(d.campaign,+d.pace,[d.slot0,d.slot1])) {
-    $('.j-error',form).textContent = d.slot0 && d.slot0 === d.slot1 ? 'Выбери два разных задания.' : 'План изменился. Открой настройки ещё раз.';
-    return false;
-  }
-  closeModal(true);
-  window.scrollTo(0,0);
-};
 
 let journeyOffset = 0, selectedJourneyDay = null;
 const selectedWeek = () => journeyWeek(addDays(weekStart(), -7 * journeyOffset));
@@ -173,7 +15,7 @@ function renderJourneyWeek(w = selectedWeek(), focusDay = selectedJourneyDay) {
     w.days.reduce((a,b) => a.xp >= b.xp ? a : b);
   const max = Math.max(1,...w.days.map(d => d.xp));
   const top = w.stats.slice(0,3);
-  return `<div class="page-h"><div><div class="eyebrow">${icon('sparkle',16)} Итоги персонажа</div><h1>Твоя неделя</h1></div>
+  return `<div class="page-h"><h2 style="margin:0;font:500 22px var(--font-d)">Твоя неделя</h2>
     <div class="row"><button class="icon-btn" data-act="weekMove" data-step="1" aria-label="Предыдущая неделя">${icon('chevL',18)}</button>
     <span class="j-date">${fmtShort(w.start)} — ${fmtShort(w.end)}</span>
     <button class="icon-btn" data-act="weekMove" data-step="-1" aria-label="Следующая неделя" ${journeyOffset ? '' : 'disabled'}>${icon('chevR',18)}</button></div></div>
@@ -184,13 +26,11 @@ function renderJourneyWeek(w = selectedWeek(), focusDay = selectedJourneyDay) {
         <div class="num num-xl mt">+${fmtNum(w.xp)}<span class="u">XP</span></div>
         <div class="j-bars">${w.days.map((d,i) => `<button data-act="weekDay" data-date="${d.d}" aria-pressed="${d===day}" aria-label="${fmtDay(d.d)}, ${d.xp} XP" ${d.d > today() ? 'disabled' : ''}>
           <span style="height:${Math.max(3, d.xp/max*100)}px"></span>${WD[i]}</button>`).join('')}</div>
-        <div class="j-note mt" aria-live="polite">${fmtDay(day.d)} · ${day.rest ? 'Отдых' : 'Квестов: ' + day.quests} · +${fmtNum(day.xp)} XP</div>
-        <div class="hr"></div><div class="j-summary">${[['Квесты',w.quests],['Лучшая серия',w.best + ' дн.'],['Боссы',w.bosses.length]].map(([l,v]) =>
+        <div class="j-note mt" aria-live="polite">${fmtDay(day.d)} · ${'Квестов: ' + day.quests} · +${fmtNum(day.xp)} XP</div>
+        <div class="hr"></div><div class="j-summary">${[['Квесты',w.quests],['Активных дней',w.active],['Цели',w.goals.length + w.bosses.length]].map(([l,v]) =>
           `<div><span>${l}</span><b>${v}</b></div>`).join('')}</div>
+        ${w.goals.map(g => `<div class="j-note mt">${icon('target',16)} ${esc(g.note)}</div>`).join('')}
         ${w.bosses.map(b => `<div class="j-note mt">${icon('swords',16)} Победа · ${esc(b.name)}</div>`).join('')}
-      </section>
-      <section class="card"><div class="card-h"><h3>${icon('flag',17)} Кампании</h3><button class="btn xs" data-act="nav" data-to="campaigns">Открыть</button></div>
-        ${w.campaigns.map(c => `<div class="j-copy mt">${c.name} · ${c.count}/30 · +${c.gain} дн.</div><div class="mt">${bar(c.count/30,'w-'+c.id,{cls:'thin', color:c.color})}</div>`).join('') || '<p class="j-copy">За эту неделю пока нет пройденных дней.</p>'}
       </section>
     </div>
     <div class="stack">
@@ -210,9 +50,8 @@ function storyMetrics(w) {
     ['Опыт', '+' + fmtNum(w.xp) + ' XP'],
     ['Уровень', w.from + ' → ' + w.to],
     ['Квесты', w.quests],
-    ['Лучшая серия', w.best + ' ' + pDays(w.best)],
-    ['Дни кампаний', w.gain],
-    ['Победы над боссами', w.bosses.length],
+    ['Активных дней', w.active],
+    ['Достигнуто целей', w.goals.length + w.bosses.length],
     ...(w.stats.length ? [['Главный навык', w.stats[0].name]] : []),
   ];
 }

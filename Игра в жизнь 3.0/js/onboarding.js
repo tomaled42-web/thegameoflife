@@ -17,7 +17,7 @@ function buildDemoState() {
     s.events.push(e); s.xp += xp; if (e.stat) s.statXp[e.stat] += xp;
     if (ACT_KINDS.includes(k)) { const r = s.days[d] || (s.days[d] = { acts: 0, login: true }); r.acts++; r.first = true; }
   };
-  const daily = s.quests.filter(x => x.kind === 'daily');
+  const daily = s.quests.filter(x => x.kind === 'daily' && s.sections.some(y => y.id === x.sectionId && !y.hidden));
   const weekly = s.quests.filter(x => x.kind === 'weekly');
   const skip = new Set([addDays(t, -40), addDays(t, -33), addDays(t, -29)]);   // пара пропусков давно — серия последних недель целая
 
@@ -30,10 +30,8 @@ function buildDemoState() {
     const done = daily.filter(q => i || q.auto !== 'reading').sort(() => rnd() - .5).slice(0, n);
     for (const q of done) ev(d, 'quest', q.sectionId, q.xp, { q: q.id, note: q.title });
     ev(d, 'bonus', null, 15, { note: 'Первое задание дня' });
-    s.momentum.cover[d] = 'active';
     if (parseDay(d).getDay() === 0) for (const q of weekly.slice(0, 3)) ev(d, 'quest', q.sectionId, q.xp, { q: q.id, note: q.title });
   }
-  s.momentum.best = 29; s.momentum.shields = 2; s.momentum.checked = addDays(t, -1);
 
   // вес: 92 → около 86, взвешивание раз в неделю
   Object.assign(s.weight, { start: 92, goal: 82, step: 5 });
@@ -77,16 +75,6 @@ function buildDemoState() {
   s.events.sort((a, b) => a.t - b.t);
   s.lastOpen = t;
   return s;
-}
-
-function demoBoss() {
-  const d = { ...newDraft(), sectionId: 'weight', name: 'Гора: минус 10 кг', icon: 'mountain', type: 'reach', metric: 'weight', start: 92, target: 82, deadline: addDays(today(), 55) };
-  const a = assessBoss(d);
-  return {
-    id: uid(), name: d.name, icon: d.icon, color: d.color, sectionId: d.sectionId, type: d.type, metric: d.metric, arg: '', start: d.start, target: d.target,
-    startDate: addDays(today(), -45), deadline: d.deadline, rules: { ...d.rules }, streakBonus: true, stats: [...d.stats], tier: a.tier || 2, maxHp: a.hp || 1800,
-    phases: a.phases || [], reward: { xp: a.xp || 700, title: 'Покоритель вершин' }, act: Math.round((a.hp || 1800) * 0.16), regen: 0, hits: 64, phasesHit: [], status: 'active', lastHit: today(),
-  };
 }
 
 /* ---------- приветствие ---------- */
@@ -135,28 +123,22 @@ const TOUR = [
     text: 'Алекс читал 20 минут. Нажми на выделенное задание, чтобы засчитать чтение и получить опыт.', action: 'Отметить чтение' },
   { screen: renderHome, focus: '.hero-xp', card: true, icon: 'zap', place: 'Главная · Персонаж',
     title: t => `+${t.reward} XP за чтение`,
-    text: t => t.quest.xp + ' XP за квест и ещё ' + (t.reward - t.quest.xp) + ' за серию. Чтение развивает интеллект. Заполни шкалу опыта, чтобы перейти на следующий уровень.' },
-  { screen: renderHome, focus: '.momentum', card: true, icon: 'flame', place: 'Главная · Импульс',
-    title: 'Сохраняй серию',
-    text: 'Выполняй хотя бы один квест в день. За серию от 7 дней получаешь на 20% больше опыта. Если пропустишь день, поможет щит.' },
-  { screen: renderHome, focus: '.will-card', icon: 'shield', place: 'Главная · Воля',
-    title: 'Заметь маленькую победу',
-    text: 'Хотел открыть ленту, но вернулся к книге? Нажми «Победил импульс». Так можно заработать до 100 XP за день.' },
-  { screen: renderHome, focus: '[data-act="lightMode"]', icon: 'moon', place: 'Главная · Сложный день',
-    title: 'Можно взять паузу',
-    text: 'Если сил мало, включи «Сложный день». Лёгкие шаги не дают XP. Отдых сохранит серию без расхода щита. Завтра вернётся обычный план.' },
+    text: 'Чтение развивает интеллект. Опыт за задания заполняет шкалу уровня и открывает новые титулы.' },
+  { screen: renderHome, focus: '[data-act="newWorkout"]', icon: 'dumbbell', place: 'Главная · Тренировки',
+    title: 'Запиши тренировку',
+    text: 'Выбери вид и длительность прямо с главной. Тренировка попадёт в журнал и в зачёт недели.' },
   { screen: renderSections, focus: '.sec-tile[data-to="s/reading"]', icon: 'leaf', place: 'Разделы · Чтение',
     title: 'Собери свой план',
     text: 'Открой «Чтение», чтобы добавить книгу и настроить задания. Для своего увлечения создай новый раздел.' },
-  { screen: renderCampaigns, focus: '.j-route', icon: 'flag', place: 'Разделы · Кампании',
-    title: 'Пройди 30 дней',
-    text: 'В кампании два квеста в день. Чтение Алекса уже засчитано и в плане, и в кампании. За каждые 10 дней открывается достижение.' },
-  { screen: renderArena, focus: '.boss-card', icon: 'swords', place: 'Арена · Игра в жизнь+',
-    title: 'Преврати цель в босса',
-    text: 'Задай цель и срок. Каждый шаг к цели отнимает у босса здоровье. За победу получишь опыт и награду.' },
-  { screen: () => renderJourneyWeek(journeyWeek(), today()), focus: '.j-week', icon: 'chart', place: 'Статистика · Твоя неделя',
+  { screen: renderSections, focus: '.templates', icon: 'plus', place: 'Разделы · Шаблоны',
+    title: 'Добавь нужные трекеры',
+    text: 'Здесь можно подключить медитацию, воздержание, контент и «Волю». Заметки и благодарности уже доступны в дневнике.' },
+  { screen: renderArena, focus: '.goal-list', icon: 'target', place: 'Цели',
+    title: 'Выбери результат',
+    text: 'Добавь цель, например прочитать пять книг. Когда закончишь, отметь её здесь. Для игрового формата есть битвы с боссами в подписке.' },
+  { screen: () => renderJourneyWeek(journeyWeek(), today()), focus: '.j-week', icon: 'chart', place: 'Прогресс · Неделя',
     title: 'Посмотри, как ты вырос',
-    text: 'В «Статистике» открой «Твою неделю». Выбери день на графике или сохрани итоги в Stories. Ты сам решаешь, какие цифры показать.' },
+    text: 'В «Прогрессе» открой «Неделю». Выбери день на графике или сохрани итоги в Stories. Ты сам решаешь, какие цифры показать.' },
 ];
 let currentTour = null;
 const tourReduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -193,12 +175,9 @@ function startTour(replay = false) {
   if (currentTour) return;
   const hero = buildDemoState();
   const quest = hero.quests.find(q => q.auto === 'reading');
-  hero.journey = { active: 'intellect', runs: { intellect: {
-    pace: 5, links: [quest.id, ''], dates: daysRange(addDays(today(), -14), addDays(today(), -1)),
-  } } };
+  hero.quests.push(q('reading','Прочитать пять книг','goal',50));
   const t = { hero, quest, replay, bars: {}, index: -1, auto: false, reward: 0 };
   inTour(t, () => {
-    hero.bosses.push(demoBoss());
     checkBosses();
     checkAchievements(true);
   });

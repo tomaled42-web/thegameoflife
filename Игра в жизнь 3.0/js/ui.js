@@ -41,12 +41,12 @@ function toast({ icon: ic = 'info', title, text = '', cls = '', ms = 4200 }) {
 }
 
 /* ---------- «+40 XP» ---------- */
-function xpFloat(amount, mult) {
+function xpFloat(amount) {
   const p = lastTap || { x: window.innerWidth / 2, y: window.innerHeight / 2 };
   const el = document.createElement('div');
   el.className = 'xp-float';
   el.style.left = p.x + 'px'; el.style.top = (p.y - 10) + 'px';
-  el.innerHTML = `+${amount} XP${mult > 1 ? `<small>×${String(mult).replace('.', ',')}</small>` : ''}`;
+  el.textContent = `+${amount} XP`;
   document.body.appendChild(el);
   setTimeout(() => el.remove(), 1500);
 }
@@ -150,19 +150,11 @@ function nextCeleb() {
 /* ---------- очередь эффектов от движка ---------- */
 function flushFx() {
   const list = FX.splice(0);
-  let xpTotal = 0, mult = 1;
+  let xpTotal = 0;
   for (const f of list) {
     switch (f.type) {
-      case 'xp': xpTotal += f.amount; mult = Math.max(mult, f.mult); break;
+      case 'xp': xpTotal += f.amount; break;
       case 'toast': toast(f); break;
-      case 'momentum': {
-        const orb = $('.orb'); if (orb) { orb.classList.remove('bump'); void orb.offsetWidth; orb.classList.add('bump'); }
-        toast({ icon: 'flame', title: `Импульс: ${f.streak} ${pDays(f.streak)}`, text: f.tierUp ? `Новая ступень — «${momentumTier(f.streak).name}»` : 'Серия продолжается. Так держать.' });
-        if ([7, 30, 100, 365].includes(f.streak)) celebrate(`<div class="cel-badge"><div class="num">${f.streak}</div></div>
-          <div class="eyebrow"><span class="live"></span>Новая ступень импульса</div><h2>${momentumTier(f.streak).name}</h2>
-          <p>${f.streak} ${pDays(f.streak)} подряд. Множитель опыта теперь ×${String(multiplierFor(f.streak)).replace('.', ',')}.</p>`, 'win');
-        break;
-      }
       case 'levelup':
         celebrate(`<div class="cel-badge"><div class="num">${f.level}</div></div>
           <div class="eyebrow"><span class="live"></span>Новый уровень</div>
@@ -174,9 +166,7 @@ function flushFx() {
         sparks(18, lastTap ? lastTap.x : undefined, lastTap ? lastTap.y : undefined);
         break;
       case 'gift': {
-        const body = f.kind === 'double' ? `<div class="cel-badge">${icon('zap', 64)}</div><div class="eyebrow">Случайная награда</div><h2>Двойной опыт</h2><p>«${esc(f.title)}» принесло ещё +${f.amount} XP.</p>`
-          : f.kind === 'shield' ? `<div class="cel-badge">${icon('shield', 64)}</div><div class="eyebrow">Случайная награда</div><h2>Лишний щит</h2><p>Он прикроет импульс в день, когда всё пойдёт не так. Щитов: ${S.momentum.shields}.</p>`
-          : `<div class="cel-badge">${icon(f.badge.icon, 64)}</div><div class="eyebrow">Редкий значок</div><h2>${esc(f.badge.name)}</h2><p>Такие выпадают нечасто. Он уже в твоей коллекции.</p>`;
+        const body = `<div class="cel-badge">${icon(f.badge.icon, 64)}</div><div class="eyebrow">Редкий значок</div><h2>${esc(f.badge.name)}</h2><p>Такие выпадают нечасто. Он уже в твоей коллекции.</p>`;
         setTimeout(() => celebrate(body, 'win'), 500);
         break;
       }
@@ -200,7 +190,7 @@ function flushFx() {
         break;
     }
   }
-  if (xpTotal > 0) { xpFloat(xpTotal, mult); chime('tap'); vibrate(12); }
+  if (xpTotal > 0) { xpFloat(xpTotal); chime('tap'); vibrate(12); }
 }
 
 /* плавное заполнение шкал и колец после перерисовки */
@@ -228,7 +218,7 @@ function sectionIconBox(sec, size = 18, cls = '') { return `<div class="ico-box 
 /* строка задания: одно нажатие — отметка */
 function questRow(qq, o = {}) {
   const st = questStatus(qq), sec = sectionById(qq.sectionId) || { color: '#fff' };
-  const kindLbl = qq.kind === 'daily' ? (st.target > 1 ? `${Math.min(st.count, st.target)} из ${st.target} сегодня` : '') : qq.kind === 'weekly' ? `${st.count} из ${st.target} за неделю` : 'Большая цель';
+  const kindLbl = qq.kind === 'daily' ? (st.target > 1 ? `${Math.min(st.count, st.target)} из ${st.target} сегодня` : '') : qq.kind === 'weekly' ? `${st.count} из ${st.target} за неделю` : o.showSection ? '+' + qq.xp + ' XP' : 'Большая цель';
   const xp = qq.kind !== 'goal' && qq.target > 1 ? Math.round(qq.xp / qq.target) : qq.xp;
   const streak = st.streak > 1 ? `<span class="streak-mini">${icon('flame', 12)} ${st.streak}</span>` : '';
   const multi = qq.kind !== 'goal' && qq.target > 1;

@@ -66,7 +66,7 @@ function friendCard(friend, day) {
 
 function renderFriends() {
   const user = Cloud.user?.id, invite = route.arg;
-  const head = '<div class="page-h"><div><h1>Друзья</h1><p>Активность за неделю и ваши общие вызовы.</p></div></div>';
+  const head = '<div class="page-h"><div><button class="eyebrow" data-act="nav" data-to="profile">‹ Профиль</button><h1>Друзья</h1><p>Активность за неделю и ваши общие вызовы.</p></div></div>';
   if (DEMO || !user) {
     const restoring = Cloud.status === 'restoring';
     const action = !DEMO && !restoring ? '<button class="btn primary" data-act="login">Войти в аккаунт</button>' : '';
