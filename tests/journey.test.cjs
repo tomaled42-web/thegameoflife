@@ -42,90 +42,47 @@ function game(db = {}) {
     vm.runInContext(fs.readFileSync(file,'utf8'),context,{filename:file});
   }
   run(`Object.assign(Cloud,{sb, user:{id:'test'},profile:{premium_until:'infinity'},saveReady:true,saveAccount:'test'});
-    const plan = () => campaignPlan(activeCampaign());
-    const mark = index => markCampaignQuest(plan().quests[index].id,today());
-    const rest = () => toggleLightDay(today());`);
+    const mark = index => completeQuest(S.quests[index],{auto:true});`);
   return {run, next: () => {time += 86400000; run('rollover()');}, tick: () => {time += 31000;}};
 }
 
-for (const id of ['body','will','intellect']) {
-  test(id + ': 30 days, reload, three chapters, reversals, no second final reward', () => {
-    const { run, next } = game();
-    run('rollover()');
-    assert.equal(run(`setCampaign('${id}',5,['',''])`),true);
-    for(let i=0;i<30;i++) {
-      if(i) next();
-      assert.equal(run('plan().n'),i);
-      assert.equal(run('plan().quests[1].xp'),10 + 5*Math.floor(i/10));
-      if (run('plan().quests[0].workout')) run("FORMS.saveWorkout({min:30},{dataset:{},closest(){}})");
-      else run('mark(0)');
-      run('S=loadState()');
-      assert.equal(run('campaignStatus(plan().quests[0]).done'),true);
-      run('mark(1); afterChange(); checkAchievements()');
-      assert.equal(run('plan().count'),i+1);
-      const xp = run('S.xp');
-      run('mark(1)');
-      assert.equal(run('plan().count'),i);
-      if (i%10===9) assert.equal(run('S.achievements[chapterBadge(activeCampaign(),plan().stage)]'),undefined);
-      run('mark(1); S=loadState()');
-      assert.equal(run('S.xp'),xp);
-      assert.equal(run('S.xp'),run('sum(S.events,e=>e.xp)'));
-    }
-    assert.equal(run('plan().finished'),true);
-    next();
-    const xp = run('S.xp');
-    run('mark(0); mark(1); afterChange()');
-    assert.equal(run('S.xp'),xp);
-    assert.equal(run("S.events.filter(e=>e.achievementId?.startsWith('journey-')).length"),3);
-    assert.equal(run('new Set(campaignDates(activeCampaign())).size'),30);
-  });
-}
-
-test('existing reading quest is shared; stale date, identical links and same-day switch blocked',()=>{
-  const {run,next} = game();
-  run("rollover(); const book=S.quests.find(q=>q.auto==='reading'); const first=today()");
-  assert.equal(run("setCampaign('intellect',3,[book.id,book.id])"),false);
-  run("setCampaign('intellect',3,[book.id,'']); FORMS.logReading({min:30}); autoQuest('reading'); mark(1)");
-  assert.equal(run("S.events.filter(e=>e.q===book.id).length"),1);
-  assert.equal(run("S.events.filter(e=>e.k==='quest').length"),2);
-  assert.equal(run('plan().count'),1);
-  assert.equal(run("setCampaign('will',5,['',''])"),false);
-  run('undoQuest(book)');
-  assert.equal(run('plan().count'),0);
-  run('autoQuest("reading")');
-  next();
-  run("markCampaignQuest(book.id,first); toggleLightDay(first)");
-  assert.equal(run('questStatus(book).done || isLightDay()'),false);
-  assert.equal(run("setCampaign('will',5,['',''])"),true);
-  assert.equal(run("campaignDates(campaignById('intellect')).length"),1);
+test('legacy saves keep history and XP, journal collects gratitude, templates are optional',()=>{
+  const {run} = game();
+  run(`S.migrations = S.migrations.filter(x=>x!=='simpleSections');
+    S.sections.push({id:'gratitude',type:'gratitude',order:8});
+    S.sections.forEach(x=>x.hidden=false);
+    S.quests.find(q=>q.auto==='gratitude').sectionId='gratitude';
+    S.gratitude[today()]=['Солнце']; S.journal[today()]={text:'Прогулка'};
+    S.meditation.sessions.push({d:today(),min:10});
+    S.xp=3218; S.events.push({d:today(),k:'tracker',s:'gratitude',xp:5});
+    S=migrate(S); const once=JSON.stringify(S); S=migrate(S);`);
+  assert.equal(run('JSON.stringify(S)===once'),true);
+  assert.equal(run('S.xp'),3218);
+  assert.equal(run('xpIndex().sec.journal[today()]'),5);
+  assert.equal(run('S.journal[today()].text'),'Прогулка');
+  assert.equal(run('S.gratitude[today()][0]'),'Солнце');
+  assert.equal(run("questsOf('journal').filter(q=>q.auto==='gratitude').length"),1);
+  assert.equal(run("visibleSections().map(s=>s.id).join()"),'weight,workout,reading,meditation,journal');
+  assert.equal(run('S.events[0].s'),'gratitude');
 });
 
-test('recovery does not grant XP, consume shields, stack days, or advance the campaign',()=>{
-  const {run,next} = game();
-  run("rollover(); setCampaign('will',3,['','']); mark(0); mark(1)");
-  next();
-  const xp = run('S.xp');
-  run('rest(); for(let i=0;i<3;i++) for(const q of lightTasks()) toggleLightStep(q.id,today()); mark(0); rest(); rest(); S=loadState()');
-  assert.equal(run('isLightDay()'),true);
-  assert.equal(run('S.xp'),xp);
-  assert.equal(run('dayRec().acts'),0);
-  assert.equal(run('momentumStreak()'),1);
-  assert.equal(run('plan().count'),1);
-  run('const q1=dailyQuests()[0]; completeQuest(q1,{auto:true}); undoQuest(q1)');
-  assert.equal(run("S.momentum.cover[today()]"),'rest');
-  for(let i=0;i<4;i++){ next(); assert.equal(run('isLightDay()'),false); run('rest()'); }
-  next();
-  assert.equal(run('S.momentum.shields'),1);
-  assert.equal(run('xpMultiplier()'),1);
-  assert.equal(run('momentumStreak()'),1);
-  run('mark(0); mark(1)');
-  assert.equal(run('momentumStreak()'),2);
-  assert.equal(run('plan().count'),2);
+test('retired mechanics stay inactive after rollover and repeated actions',()=>{
+  const {run,next}=game();
+  run(`S.momentum={best:120,shields:2,cover:{}};
+    for(let i=0;i<120;i++) S.momentum.cover[addDays(today(),-i)]='active';
+    S.comeback={until:addDays(today(),3)}; S.journey={active:'body',runs:{}};
+    dayRec().light=true; const previous=JSON.stringify([S.journey,S.momentum]);
+    Math.random=()=>0.05; rollover(); completeQuest(S.quests[0]);`);
+  assert.equal(run('S.events.find(e=>e.k==="quest").xp'),20);
+  assert.equal(run('S.events.some(e=>e.rewardOf || e.k==="challenge" || e.achievementId==="streak100")'),false);
+  next(); next();
+  assert.equal(run('JSON.stringify([S.journey,S.momentum])===previous'),true);
+  assert.equal(run('typeof recordPushups + typeof toggleLightDay + typeof toggleChallenge'),'undefinedundefinedundefined');
 });
 
 test('weekly report isolates Monday from Sunday, counts real victories and reconstructs levels',()=>{
   const {run,next} = game();
-  run(`S.xp=70; const sunday=weekStart(); rollover(); setCampaign('will',5,['','']); mark(0); mark(1);
+  run(`S.xp=70; const sunday=weekStart(); rollover(); mark(0); mark(1);
     const boss = {name:'test',sectionId:'workout',reward:{xp:100},stats:['strength']};
     S.bosses.push(boss); winBoss(boss,{cur:10}); emit({k:'boss',xp:5,note:'phase'}); afterChange();`);
   const xp = run('S.xp');
@@ -133,64 +90,37 @@ test('weekly report isolates Monday from Sunday, counts real victories and recon
   const prev = run('journeyWeek(sunday)');
   assert.equal(prev.xp,xp-70);
   assert.equal(prev.quests,2);
-  assert.equal(prev.best,1);
-  assert.equal(prev.gain,1);
+  assert.equal(prev.active,1);
+  assert.equal(prev.goals.length,0);
   assert.equal(prev.bosses.length,1);
   assert.equal(prev.from,1);
   assert.equal(prev.to,run('levelInfo('+xp+').level'));
   assert.equal(prev.stats[0].points,50);
   assert.equal(run('journeyWeek().xp'),10);
   assert.equal(run('journeyWeek().quests'),0);
-  assert.equal(run('journeyWeek().gain'),0);
+  assert.equal(run('journeyWeek().goals.length'),0);
   assert.equal(run('journeyWeek().bosses.length'),0);
   assert.notEqual(prev.tip,run('journeyWeek().tip'));
 });
 
 test('old saves, cloudPush / cloudRefresh roundtrip on two devices and stale-write protection',async()=>{
   const db={}, a=game(db), b=game(db);
-  a.run("S=migrate({...defaultState(),profile:{name:'Legacy'},xp:3218,custom:{value:42}}); rollover(); setCampaign('body',10,['','']); mark(0)");
+  a.run("S=migrate({...defaultState(),profile:{name:'Legacy'},xp:3218,custom:{value:42}}); rollover(); S.journey={active:'body',runs:{}}; mark(0)");
   assert.equal(await a.run('cloudPush()'),true);
   await b.run('cloudRefresh()');
   assert.equal(b.run('S.custom.value'),42);
   assert.equal(b.run('S.profile.name'),'Legacy');
-  assert.equal(b.run('questStatus(plan().quests[0]).done'),true);
-  b.tick(); b.run('mark(1); rest()');
+  assert.equal(b.run('questStatus(S.quests[0]).done'),true);
+  b.tick(); b.run('S.settings.showWill=true; mark(1)');
   assert.equal(await b.run('cloudPush()'),true);
   await a.run('cloudRefresh()');
-  assert.equal(a.run('plan().count'),1);
-  assert.equal(a.run('isLightDay()'),true);
+  assert.equal(a.run('S.journey.active'),'body');
+  assert.equal(a.run('S.settings.showWill'),true);
   assert.equal(a.run('S.xp'),b.run('S.xp'));
-  a.tick(); a.tick(); a.run('rest()');
+  a.tick(); a.tick(); a.run('S.settings.showWill=false;saveState()');
   assert.equal(await a.run('cloudPush()'),true);
-  b.run('toggleLightStep(lightTasks()[0].id,today())');
+  b.run('mark(2)');
   assert.equal(await b.run('cloudPush()'),false);
   assert.equal(b.run('Cloud.status'),'conflict');
-  assert.equal(db.row.data.days[a.run('today()')].light,false);
-});
-
-test('daily push-up goal fills the workout slot without creating a second reward',()=>{
-  const {run,next} = game();
-  run("rollover(); setCampaign('body',5,['','']); mark(0); mark(1)");
-  next(); run('mark(0); mark(1)');
-  next(); run('mark(1)');
-  assert.equal(run('plan().quests[0].workout'),true);
-  const xp = run('S.xp');
-  run('recordPushups(150,150); mark(0); afterChange()');
-  assert.equal(run('S.xp'),xp+40);
-  assert.equal(run('plan().count'),3);
-  assert.equal(run('S.workouts.list.length'),1);
-  run('recordPushups(100,150)');
-  assert.equal(run('plan().count'),2);
-  assert.equal(run('S.workouts.list.length'),0);
-});
-
-test('both existing quests are credited once even when completed before starting the campaign',()=>{
-  const {run} = game();
-  run('rollover(); const pair=dailyQuests().slice(0,2); pair.forEach(q=>completeQuest(q,{auto:true}))');
-  const xp = run('S.xp');
-  assert.equal(run("setCampaign('body',10,pair.map(q=>q.id))"),true);
-  run('afterChange(); S=loadState(); afterChange()');
-  assert.equal(run('S.xp'),xp);
-  assert.equal(run('plan().count'),1);
-  assert.equal(run('journeyWeek().quests'),2);
+  assert.equal(db.row.data.settings.showWill,false);
 });
