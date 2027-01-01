@@ -215,7 +215,8 @@ ACTIONS.logout = async () => {
 };
 
 /* ---------- подписка ---------- */
-let payPlan = 'year';
+let payPlan = 'month';
+let paying = false;
 const PREMIUM_FEATURES = [
   ['swords', 'Битвы с боссами', 'Большие цели превращаются в битвы'],
   ['grid', 'Все разделы без ограничений', `Бесплатно — ${FREE_SECTIONS} на выбор`],
@@ -226,10 +227,10 @@ const PREMIUM_FEATURES = [
 /* карточки тарифов: выбор переключается на месте, без перерисовки окна */
 function plansHtml() {
   const save = Math.round((1 - PRICES.year / (PRICES.month * 12)) * 100);
-  const plan = (id, title, price, note, badge) => `<button type="button" class="card flat click plan ${payPlan === id ? 'on' : ''}" data-act="payPlan" data-v="${id}">
+  const plan = (id, title, price, note, badge) => `<button type="button" aria-pressed="${payPlan === id}" class="card flat click plan ${payPlan === id ? 'on' : ''}" data-act="payPlan" data-v="${id}">
     <div class="row between"><b>${title}</b>${badge ? `<span class="delta up">${badge}</span>` : ''}</div>
     <div class="num num-m" style="margin:10px 0 4px">${fmtNum(price)} ₽</div><div class="sub">${note}</div></button>`;
-  return `<div class="grid g2 keep mb">${plan('year', 'Год', PRICES.year, `≈${fmtNum(Math.round(PRICES.year / 12))} ₽ в месяц`, '−' + save + '%')}${plan('month', 'Месяц', PRICES.month, '30 дней доступа', '')}</div>`;
+  return `<div class="grid g2 keep mb">${plan('year', 'Год', PRICES.year, `≈${fmtNum(Math.round(PRICES.year / 12))} ₽ в месяц`, '−' + save + '%')}${plan('month', 'Месяц', PRICES.month, '1 календарный месяц', '')}</div>`;
 }
 const priceTag = () => `<span data-price>${fmtNum(PRICES[payPlan])} ₽</span>`;
 const ACCESS_CHECK_TEXT = 'Проверяем доступ. Если нет связи, проверка продолжится, когда интернет вернётся.';
@@ -238,7 +239,7 @@ function paywallAvailable(st = premiumState()) {
     toast({ icon: 'clock', title: 'Проверяем доступ', text: 'Проверь интернет и попробуй ещё раз' });
     return false;
   }
-  return st.until !== 'infinity';
+  return st.kind !== 'premium' && st.kind !== 'open';
 }
 function openPaywall(reason = '') {
   const st = premiumState();
@@ -250,18 +251,41 @@ function openPaywall(reason = '') {
       <h2 style="margin:0;font-family:var(--font-d);font-weight:500;font-size:26px;letter-spacing:-.02em">Игра в жизнь+</h2>
       <p class="muted" style="margin:8px auto 0;max-width:360px">${reason || 'Открой всю игру: боссов, все разделы и полную статистику.'}</p>
     </div>
-    <div class="list mb">${PREMIUM_FEATURES.map(([ic, t, s]) => `<div class="li">${icon(ic, 18)}<div class="grow"><b>${t}</b><small>${s}</small></div>${icon('check', 16)}</div>`).join('')}</div>
+    <details class="billing-benefits mb"><summary>Что входит в подписку</summary>
+      <div class="list mb">${PREMIUM_FEATURES.map(([ic, t, s]) => `<div class="li">${icon(ic, 18)}<div class="grow"><b>${t}</b><small>${s}</small></div>${icon('check', 16)}</div>`).join('')}</div>
+    </details>
     ${plansHtml()}
+    ${Cloud.user ? `<div data-billing class="mb">
+      <label class="renew-choice ${payPlan === 'month' ? '' : 'hide'}">
+        <input type="checkbox" data-renew data-change="renewChoice">
+        <span><b>Продлевать за 349 ₽ в месяц</b>
+          <small>Разрешаю ЮKassa сохранить карту и списывать 349 ₽ каждый месяц до отмены. Первое продление через месяц. Оплата картой или Mir Pay. Отключить можно в настройках.</small></span>
+      </label>
+      <div class="sub" data-billing-summary aria-live="polite">Разовая оплата. Автопродление выключено.</div>
+    </div>` : ''}
     ${cta}
-    <div class="sub" style="text-align:center;margin-top:12px">${st.kind === 'expired' ? 'Пробный период закончился. Весь прогресс на месте.' : 'Разовая оплата за период, без автосписаний.'}<br>Оплачивая, вы принимаете <a href="legal/offer.html" target="_blank" rel="noopener">оферту</a> и <a href="legal/privacy.html" target="_blank" rel="noopener">политику конфиденциальности</a>.</div>
+    <div class="sub" style="text-align:center;margin-top:12px">${st.kind === 'expired' ? 'Весь твой прогресс сохранён.<br>' : ''}Оплачивая, вы принимаете <a href="legal/offer.html" target="_blank" rel="noopener">оферту</a> и <a href="legal/privacy.html" target="_blank" rel="noopener">политику конфиденциальности</a>.</div>
     <div class="row" style="justify-content:center;margin-top:8px"><button class="btn ghost sm" data-act="closeModal">Не сейчас</button></div>`);
 }
 ACTIONS.paywall = () => { openPaywall(); return false; };
 ACTIONS.payPlan = el => {
+  if (paying) return false;
   payPlan = el.dataset.v;
   const box = el.closest('.modal') || document;
-  box.querySelectorAll('.plan[data-act="payPlan"]').forEach(b => b.classList.toggle('on', b === el));
+  const consent = box.querySelector('[data-renew]');
+  if (consent) {
+    consent.checked = false;
+    consent.closest('label').classList.toggle('hide', payPlan !== 'month');
+    INPUTS.renewChoice(consent);
+  }
+  box.querySelectorAll('.plan[data-act="payPlan"]').forEach(b => { b.classList.toggle('on', b === el); b.setAttribute('aria-pressed', String(b === el)); });
   box.querySelectorAll('[data-price]').forEach(s => { s.textContent = `${fmtNum(PRICES[payPlan])} ₽`; s.animate([{ opacity: 0, transform: 'translateY(4px)' }, { opacity: 1, transform: 'none' }], { duration: 260, easing: 'ease-out' }); });
+  return false;
+};
+INPUTS.renewChoice = el => {
+  el.closest('[data-billing]').querySelector('[data-billing-summary]').textContent = el.checked
+    ? 'Сегодня 349 ₽, затем 349 ₽ ежемесячно до отмены.'
+    : 'Разовая оплата. Автопродление выключено.';
   return false;
 };
 /* ---------- предложение для новичков: пробный период и что будет после ---------- */
@@ -282,14 +306,14 @@ function showWelcomeOffer() {
     </div>
     ${plansHtml()}
     ${Cloud.user ? '' : `<button class="btn primary block" data-act="offerTrial">${icon('sparkle', 16)} Начать 7 дней бесплатно</button>`}
-    <button class="btn ${Cloud.user ? 'primary' : ''} block" style="margin-top:8px" data-act="offerPayNow">${icon('crown', 16)} Оформить сразу за ${priceTag()}</button>
+    <button class="btn ${Cloud.user ? 'primary' : ''} block" style="margin-top:8px" data-act="offerPayNow">${icon('crown', 16)} К оплате · ${priceTag()}</button>
     <button class="btn ghost block" style="margin-top:8px" data-act="offerFree">Продолжить в бесплатной версии</button>
-    <div class="sub" style="text-align:center;margin-top:10px">Подписка — разовая оплата за месяц или год, без автосписаний.</div>`);
+    <div class="sub" style="text-align:center;margin-top:10px">Для месячного тарифа можно включить автопродление при оплате.</div>`);
 }
 ACTIONS.offerTrial = () => { openLogin('Аккаунт нужен, чтобы включить 7 дней бесплатно и не потерять прогресс.'); return false; };
 /* «оформить сразу»: без аккаунта сначала вход, а после него сама откроется оплата выбранного тарифа */
 ACTIONS.offerPayNow = el => {
-  if (Cloud.user) return ACTIONS.payStart(el);
+  if (Cloud.user) { openPaywall(); return false; }
   try { localStorage.setItem('lifegame.payAfterLogin', JSON.stringify({ plan: payPlan, t: Date.now() })); } catch (e) { }
   openLogin('Войди — сразу после входа откроется оплата.');
   return false;
@@ -322,41 +346,130 @@ function trialNudge() {
 }
 ACTIONS.payLogin = () => { openLogin('Войди — и 7 дней всё будет открыто бесплатно.'); return false; };
 ACTIONS.payStart = async el => {
-  if (!paywallAvailable()) return false;
-  if (!Cloud.user) { openLogin('Войди, чтобы оформить подписку.'); return false; }
+  if (paying || !paywallAvailable() || DEMO) return false;
+  const uid = Cloud.user?.id, plan = payPlan;
+  if (!uid) { openLogin('Войди, чтобы оформить подписку.'); return false; }
+  const input = el.closest('.modal').querySelector('[data-renew]');
+  const auto = plan === 'month' && input?.checked === true;
+  const original = el.innerHTML;
+  paying = true;
+  if (input) input.disabled = true;
   el.disabled = true; el.textContent = 'Открываем оплату…';
+  const restore = () => {
+    paying = false; el.disabled = false; el.innerHTML = original;
+    if (input) input.disabled = false;
+  };
+  let leaving = false;
   try {
-    const { data, error } = await Cloud.sb.functions.invoke('create-payment', { body: { plan: payPlan } });
-    if (error || !data || !data.url) throw error || new Error('no url');
-    localStorage.setItem('lifegame.payPending', String(Date.now()));
-    location.href = data.url;   // страница оплаты ЮKassa: карта или СБП
+    const body = { plan, price: PRICES[plan], auto, terms: auto ? 'monthly-349-v1' : null };
+    const { data, error } = await Cloud.sb.functions.invoke('create-payment', { body });
+    if (uid !== Cloud.user?.id) return false;
+    if (error || (!data?.url && data?.status !== 'succeeded')) throw error || new Error('no url');
+    try {
+      localStorage.setItem('lifegame.payPending', JSON.stringify({ uid, t: Date.now(), before: Cloud.profile?.premium_until, auto }));
+    } catch (e) { }
+    if (data.status === 'succeeded') {
+      closeModal(); await watchPayment(); return false;
+    }
+    window.addEventListener('pageshow', restore, { once: true });
+    location.href = data.url;
+    leaving = true;
   } catch (e) {
     let code = '';
     try { code = (await e.context.json()).error; } catch (_) { }
-    toast(code === 'payments_not_configured'
-      ? { icon: 'clock', title: 'Оплата появится совсем скоро', text: 'Мы подключаем приём платежей' }
-      : { icon: 'alert', title: 'Не получилось открыть оплату', text: 'Проверь интернет и попробуй ещё раз' });
-    el.disabled = false; el.textContent = `Оформить за ${fmtNum(PRICES[payPlan])} ₽`;
+    const errors = {
+      already_active: 'Доступ уже оплачен. Обнови профиль.',
+      refresh_offer: 'Условия изменились. Обнови приложение перед оплатой.',
+      auto_unavailable: 'Автопродление пока недоступно. Для разовой оплаты сними галочку.',
+      payment_pending: 'Другая оплата ещё обрабатывается. Проверь её в настройках.',
+      payment_canceled: 'Предыдущий платёж отменён. Попробуй снова.',
+      review: 'Проверяем прошлую оплату. Повторно платить не нужно. Напиши в поддержку.',
+      payments_not_configured: 'Приём платежей временно недоступен.',
+    };
+    toast({ icon: 'alert', title: 'Не получилось открыть оплату', text: errors[code] || 'Проверь интернет и попробуй ещё раз' });
+  } finally {
+    if (!leaving) restore();
   }
   return false;
 };
 
+const billingDate = t => new Date(t).toLocaleString('ru-RU', {
+  timeZone: 'Europe/Moscow', day:'numeric', month:'long', year:'numeric', hour:'2-digit', minute:'2-digit',
+}) + ' МСК';
+async function showBilling(cancel = false) {
+  const uid = Cloud.user?.id;
+  if (!uid || DEMO) return;
+  const panel = openModal(modalHead('Автопродление', cancel ? 'Отключаем…' : 'Проверяем настройки…'));
+  const waiting = panel.querySelector('.modal-h');
+  try {
+    const { data, error } = await Cloud.sb.rpc('my_billing', { p_cancel: cancel });
+    if (uid !== Cloud.user?.id || !panel.isConnected || !panel.id || !panel.contains(waiting)) return;
+    if (error || !data) throw error || new Error('no status');
+    let text = {
+      off: 'Автопродление выключено. Новых автоматических списаний не будет.',
+      unbound: 'ЮKassa не сохранила способ оплаты. Доступ оплачен, автопродление выключено.',
+      failed: 'Оплата не прошла. Автопродление остановлено. Можно оформить доступ заново.',
+      active: '349 ₽ каждый месяц. Следующее списание ' + (data.next_due ? billingDate(data.next_due) : ''),
+    }[data.state];
+    if (data.pending === 'review') text = 'Уточняем результат платежа. Не плати повторно. Напиши на nick.ditski@yandex.ru.';
+    else if (data.pending) text = 'Ожидаем результат платежа. ' + (data.can_cancel ? 'Можно запретить дальнейшие списания.' : 'Автопродление выключено.');
+    if (cancel && !data.can_cancel) text = 'Автопродление отключено. Карта отвязана. Оплаченный доступ сохранён.' +
+      (data.pending ? ' Уже отправленный платёж ещё может завершиться.' : '');
+    openModal(modalHead('Автопродление', text) + (data.can_cancel
+      ? '<p class="sub mb">При отвязке карты автопродление отключится. Оплаченный доступ сохранится до конца периода.</p><button class="btn block" data-act="confirmUnlink">Отвязать карту</button>'
+      : '<button class="btn block" data-act="closeModal">Понятно</button>'));
+    if (data.pending || cancel) loadProfile();
+  } catch (_) {
+    if (uid !== Cloud.user?.id || !panel.isConnected || !panel.id || !panel.contains(waiting)) return;
+    openModal(modalHead('Не удалось проверить автопродление', 'Проверь соединение и повтори запрос. Для отказа от списаний также можно написать на nick.ditski@yandex.ru.') +
+      '<button class="btn block" data-act="billingManage">Проверить ещё раз</button>');
+  }
+}
+ACTIONS.billingManage = async () => { await showBilling(); return false; };
+ACTIONS.confirmUnlink = () => {
+  if (!Cloud.user || DEMO) return false;
+  const panel = openModal(modalHead('Отвязать карту?', 'Автопродление отключится сразу. Новых списаний не будет. Уже отправленный платёж может завершиться. Оплаченный доступ сохранится.') +
+    '<button class="btn primary block mb" data-act="cancelRenewal">Отвязать карту и отключить продление</button>' +
+    '<button class="btn ghost block" data-act="billingManage">Отмена</button>');
+  panel.querySelector('[data-act="cancelRenewal"]').dataset.owner = Cloud.user.id;
+  return false;
+};
+ACTIONS.cancelRenewal = async el => {
+  if (!Cloud.user || el.dataset.owner !== Cloud.user.id) { closeModal(); return false; }
+  if (el.disabled) return false;
+  el.disabled = true; await showBilling(true); return false;
+};
+
 /* возврат со страницы оплаты: ждём, пока сервер получит подтверждение от ЮKassa */
 async function watchPayment() {
-  const pending = +(localStorage.getItem('lifegame.payPending') || 0);
+  let pending;
+  try { pending = JSON.parse(localStorage.getItem('lifegame.payPending')); } catch (_) { }
+  const uid = Cloud.user?.id;
+  if (pending?.uid && pending.uid !== uid) return;
+  const recent = Date.now() - Number(pending?.t || pending || 0) <= 30 * 60 * 1000;
   const fromPay = /[?&]paid=1/.test(location.search);
-  if (!Cloud.user || (!fromPay && Date.now() - pending > 30 * 60 * 1000)) return;
+  if (!Cloud.user || (!fromPay && !recent)) return;
   if (fromPay) history.replaceState(null, '', location.pathname + location.hash);
-  const before = Cloud.profile && Cloud.profile.premium_until ? new Date(Cloud.profile.premium_until) : new Date(0);
+  const before = new Date((pending?.uid && recent ? pending.before : Cloud.profile?.premium_until) || 0);
   toast({ icon: 'clock', title: 'Проверяем оплату…', text: 'Обычно это занимает несколько секунд' });
   for (let i = 0; i < 20; i++) {
     await new Promise(r => setTimeout(r, 3000));
+    if (uid !== Cloud.user?.id) return;
     await loadProfile();
+    if (uid !== Cloud.user?.id) return;
     const now = Cloud.profile && Cloud.profile.premium_until ? new Date(Cloud.profile.premium_until) : new Date(0);
     if (now > before) {
       localStorage.removeItem('lifegame.payPending');
+      let detail = '';
+      if (pending?.auto) {
+        try {
+          const { data } = await Cloud.sb.rpc('my_billing', { p_cancel: false });
+          if (data) detail = data.state === 'active' ? ` Продление на 349 ₽ запланировано на ${billingDate(data.next_due)}.` : ' Автопродление не подключено.';
+        } catch (_) { }
+        if (uid !== Cloud.user?.id) return;
+      }
       celebrate(`<div class="cel-badge">${icon('crown', 64)}</div><div class="eyebrow">Оплата прошла</div><h2>Игра в жизнь+</h2>
-        <p>Доступ открыт до ${now.toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', year: 'numeric' })}. Спасибо, что поддерживаешь проект!</p>`, 'win');
+        <p>Доступ открыт до ${now.toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', year: 'numeric' })}.${detail}</p>`, 'win');
       safeRender();
       return;
     }
@@ -389,6 +502,7 @@ function accountCard() {
     ${Cloud.user ? `<div class="li" style="padding-top:0"><div class="avatar" style="width:40px;height:40px">${esc((Cloud.user.email || '?')[0].toUpperCase())}</div>
         <div class="grow"><b>${esc(Cloud.user.email || '')}</b><small>${Cloud.lastSync ? 'последняя синхронизация: ' + new Date(Cloud.lastSync).toLocaleString('ru-RU', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : 'прогресс в облаке'}</small></div></div>
         ${subTxt ? `<div class="callout ${st.active ? 'acc' : ''} mt">${icon('crown', 16)}<div><b>${subTxt}</b>${st.kind === 'expired' || st.kind === 'trial' ? ' · <a href="#" data-act="paywall" style="text-decoration:underline">Оформить подписку</a>' : ''}</div></div>` : ''}
+        ${!DEMO ? '<button class="btn sm mt" data-act="billingManage">Управление автопродлением</button>' : ''}
         <div class="row wrap mt"><button class="btn sm" data-act="syncNow">${icon('refresh', 14)} Синхронизировать</button>${Cloud.user.email && !DEMO ? '<button class="btn sm" data-act="setAccountPassword">Задать пароль</button>' : ''}<button class="btn sm ghost" data-act="logout">Выйти</button></div>`
       : Cloud.status === 'restoring' ? '<p class="muted">Восстанавливаем вход в аккаунт…</p>'
       : `<p class="muted" style="margin-top:0">Войди по почте — прогресс будет храниться в облаке, не пропадёт при смене телефона и синхронизируется с компьютером.</p>

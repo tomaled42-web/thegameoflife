@@ -7,7 +7,7 @@ const CLOUD_KEY = 'sb_publishable_s20--dldNQVRtjh_HHX-IA_KHw8WvyM';   // пуб�
 /* Подписка. paywall: true — включить замки на платных разделах (когда заработает оплата).
    payments: true — кнопка «Оформить» ведёт на оплату. */
 const BILLING = { paywall: true, payments: true };
-const PRICES = { month: 199, year: 1490 };
+const PRICES = { month: 349, year: 1490 };
 const FREE_SECTIONS = 4;
 const AUTH_STORAGE_KEY = 'lifegame.auth';
 
@@ -62,7 +62,7 @@ function cloudInit(onStartupAccount) {
       Cloud.saveReady = false;
       Cloud.saveCheck = null;
       Cloud.busy = false;
-      if (document.querySelector('#modal [data-pick-ver]')) closeModal();
+      if (document.querySelector('#modal [data-pick-ver], #modal [data-billing], #modal [data-act="confirmUnlink"], #modal [data-act="cancelRenewal"]')) closeModal();
       if (typeof resetFriends === 'function') resetFriends();
       Cloud.profile = undefined;
       Cloud.profileRequest = null;
