@@ -1,0 +1,9 @@
+# Each entry point enforces its own authentication. The webhook rechecks payments at YooKassa.
+[functions.create-payment]
+verify_jwt = false
+
+[functions.yookassa-webhook]
+verify_jwt = false
+
+[functions.renew-subscriptions]
+verify_jwt = false

@@ -186,7 +186,7 @@ function renderSettings() {
   const R = S.settings.reminders, perm = 'Notification' in window ? Notification.permission : 'unsupported';
   const standalone = window.matchMedia('(display-mode: standalone)').matches || navigator.standalone;
   return `
-  <div class="page-h"><div><h1>Настройки</h1><p>Всё хранится только на этом устройстве.</p></div></div>
+  <div class="page-h"><div><h1>Настройки</h1><p>Аккаунт, подписка и настройки игры.</p></div></div>
   <div class="grid g2">
     <div class="stack">
       ${accountCard()}
