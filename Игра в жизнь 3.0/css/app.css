@@ -643,6 +643,16 @@ button.sec-tile { text-align:left; align-items:stretch; }
   .templates .btn { padding-inline:10px; }
 }
 .reorder { display: flex; gap: 4px; }
+.billing-benefits summary { cursor: pointer; color: var(--muted); font-size: 14px; padding-block: 6px; }
+[data-billing-summary] { color: var(--muted); font-size: 13px; }
+@media (max-width: 380px) {
+  .card.plan { padding: 14px; }
+  .plan .num { font-size: 24px; white-space: nowrap; }
+}
+.btn[data-act="cancelRenewal"] { white-space: normal; height: auto; min-height: 46px; padding-block: 10px; }
+.renew-choice { display: flex; gap: 12px; align-items: flex-start; margin-bottom: 12px; cursor: pointer; }
+.renew-choice input { flex: 0 0 20px; width: 20px; height: 20px; accent-color: var(--accent); margin: 1px 0; }
+.renew-choice small { display: block; color: var(--muted); line-height: 1.5; margin-top: 5px; }
 .plan { text-align: left; width: 100%; border-radius: 22px; }
 .plan b { font-weight: 500; }
 .plan.on { border-color: var(--text); box-shadow: 0 0 0 1px var(--text) inset; background: rgba(255,255,255,.06); }
